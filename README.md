@@ -621,6 +621,17 @@ python3 aprs_relay.py --token nt_YOUR_TOKEN --my-callsign W1AW \
 
 Only standard *uncompressed* position packets are parsed in this version — compressed-format and Mic-E packets aren't decoded yet, and the map always shows each station's latest known position rather than a historical track.
 
+## POCSAG Paging (DAPNET)
+
+A net's check-in tab has a **📟 Page Stations** panel (alongside Expected Stations) for sending a short alert to members' physical POCSAG pagers via [DAPNET](https://hampager.de), the amateur radio paging network — useful for reaching members who aren't on the net or DMR.
+
+**Setup** is two-sided:
+
+1. **Org admin**, once per org, under **Admin → Your Organization**: a DAPNET login/password (your own DAPNET account, requested at [hampager.de](https://hampager.de) — a manual, ticket-based approval, not instant) and your transmitter group(s) (comma-separated, e.g. `dl-all` — region-specific to wherever your DAPNET transmitters are; check your own DAPNET account for the right name).
+2. **Each member who wants to receive pages**, under **Account**: check "I have a DAPNET pager." This app has no way to verify a DAPNET registration on its own, so receiving a page requires the member to independently hold their own DAPNET account + physical pager + RIC — the checkbox is just them confirming that's set up. Only opted-in members show up as paging targets; an ad-hoc callsign can also be paged directly without opting in org-wide.
+
+An org-admin-only send history is kept (`GET /orgs/{id}/page-log`) for accountability, since this sends real pages over shared, volunteer-run transmitter infrastructure — don't abuse it.
+
 ### API Tokens
 
 Long-lived API tokens are available for service accounts and scripts. They are prefixed with `nt_` and work anywhere a Bearer token is accepted. Tokens are stored as SHA-256 hashes — the raw value is shown only at creation.

@@ -221,6 +221,50 @@ async def update_org_aprs_key(org_id: int, data: OrgAprsKeyUpdate, admin: User =
     return OrgAprsKeyOut(aprs_fi_api_key=org.aprs_fi_api_key)
 
 
+class OrgDapnetCredentialsOut(BaseModel):
+    dapnet_login: Optional[str] = None
+    dapnet_password: Optional[str] = None
+    dapnet_transmitter_groups: Optional[str] = None
+
+
+class OrgDapnetCredentialsUpdate(BaseModel):
+    dapnet_login: Optional[str] = None
+    dapnet_password: Optional[str] = None
+    dapnet_transmitter_groups: Optional[str] = None
+
+
+@router.get("/orgs/{org_id}/dapnet-credentials", response_model=OrgDapnetCredentialsOut)
+async def get_org_dapnet_credentials(org_id: int, admin: User = Depends(require_org_admin), db: AsyncSession = Depends(get_db)):
+    """Org admin only -- same reasoning as GET /orgs/{id}/aprs-key above:
+    a real secret, deliberately NOT part of OrganizationOut. One DAPNET
+    login shared by every net in this org that sends a POCSAG page (issue
+    follow-up) -- see dapnet_client.py and routers/dapnet.py."""
+    org = (await db.execute(select(Organization).filter(Organization.id == org_id))).scalar_one_or_none()
+    if not org:
+        raise HTTPException(404, "Organization not found")
+    return OrgDapnetCredentialsOut(
+        dapnet_login=org.dapnet_login,
+        dapnet_password=org.dapnet_password,
+        dapnet_transmitter_groups=org.dapnet_transmitter_groups,
+    )
+
+
+@router.put("/orgs/{org_id}/dapnet-credentials", response_model=OrgDapnetCredentialsOut)
+async def update_org_dapnet_credentials(org_id: int, data: OrgDapnetCredentialsUpdate, admin: User = Depends(require_org_admin), db: AsyncSession = Depends(get_db)):
+    org = (await db.execute(select(Organization).filter(Organization.id == org_id))).scalar_one_or_none()
+    if not org:
+        raise HTTPException(404, "Organization not found")
+    org.dapnet_login = (data.dapnet_login or "").strip() or None
+    org.dapnet_password = (data.dapnet_password or "").strip() or None
+    org.dapnet_transmitter_groups = (data.dapnet_transmitter_groups or "").strip() or None
+    await db.commit()
+    return OrgDapnetCredentialsOut(
+        dapnet_login=org.dapnet_login,
+        dapnet_password=org.dapnet_password,
+        dapnet_transmitter_groups=org.dapnet_transmitter_groups,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Fediverse participation (issue follow-up) — org-admin enable/disable +
 # status. The actual public-facing ActivityPub protocol endpoints (actor

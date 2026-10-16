@@ -138,6 +138,16 @@ async function saveGmrsCallsign() {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+async function toggleDapnetPager(checked) {
+  try {
+    currentUser = await apiFetch('/auth/dapnet-pager', { method: 'PATCH', body: JSON.stringify({ has_dapnet_pager: checked }) });
+    toast(t('Profile saved'));
+  } catch (e) {
+    document.getElementById('dapnet-pager-toggle').checked = !checked;
+    toast(e.message, 'error');
+  }
+}
+
 // ============================================================
 // API TOKENS
 // ============================================================

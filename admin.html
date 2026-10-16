@@ -142,6 +142,15 @@
             <input class="form-control mono" id="org-edit-aprs-key" placeholder="Leave blank to disable aprs.fi lookups org-wide" data-i18n-placeholder="Leave blank to disable aprs.fi lookups org-wide" />
           </div>
           <div class="form-group">
+            <label><span data-i18n="DAPNET Credentials (POCSAG Paging)">DAPNET Credentials (POCSAG Paging)</span> <span class="text-muted" style="font-size:11px"><span data-i18n="(shared by every net in your org that sends a page — account from">(shared by every net in your org that sends a page — account from</span> <a href="https://hampager.de" target="_blank" style="color:var(--lc-orange)">hampager.de</a>)</span></label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <input class="form-control mono" id="org-edit-dapnet-login" placeholder="DAPNET login" data-i18n-placeholder="DAPNET login" style="flex:1;min-width:140px" />
+              <input class="form-control mono" type="password" id="org-edit-dapnet-password" placeholder="DAPNET password" data-i18n-placeholder="DAPNET password" style="flex:1;min-width:140px" />
+            </div>
+            <input class="form-control mono" id="org-edit-dapnet-groups" placeholder="Transmitter group(s), comma-separated, e.g. dl-all" data-i18n-placeholder="Transmitter group(s), comma-separated, e.g. dl-all" style="margin-top:6px" />
+            <p class="text-muted" style="font-size:11px;margin:4px 0 0" data-i18n="Leave the login blank to disable paging org-wide. Transmitter group names depend on your region — check your DAPNET account for the right one(s).">Leave the login blank to disable paging org-wide. Transmitter group names depend on your region — check your DAPNET account for the right one(s).</p>
+          </div>
+          <div class="form-group">
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
               <input type="checkbox" id="org-edit-registration-open" style="width:auto" checked />
               <span data-i18n="Open to registration">Open to registration</span>
@@ -631,7 +640,7 @@
 <script src="/static/js/theme.js?v=1"></script>
 <script src="/static/js/i18n.js?v=4"></script>
 <script src="/static/js/branding.js?v=25"></script>
-<script src="/static/js/admin.js?v=52"></script>
+<script src="/static/js/admin.js?v=53"></script>
 <script src="/static/js/pwa.js?v=2"></script>
 <script>
   function switchAdminTab(tab) {

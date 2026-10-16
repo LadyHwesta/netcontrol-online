@@ -15,6 +15,7 @@ class UserOut(BaseModel):
     id: int
     callsign: str
     gmrs_callsign: Optional[str] = None
+    has_dapnet_pager: bool = False
     name: str
     email: str
     phone: Optional[str] = None

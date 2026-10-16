@@ -1268,6 +1268,36 @@
               </div>
             </div>
 
+            <!-- POCSAG Paging panel (issue follow-up) -- sends via DAPNET to
+                 org members who've opted in (Account page's "I have a DAPNET
+                 pager" checkbox). Org-level credentials, net-scoped sending
+                 UI (see routers/dapnet.py). -->
+            <div id="dapnet-page-wrapper" class="session-checkin-tab-content" style="margin-bottom:12px;border:1px solid var(--lc-tan);border-radius:8px;overflow:hidden">
+              <button onclick="toggleDapnetPagePanel()" style="width:100%;background:rgba(255,204,153,0.15);border:none;color:var(--lc-tan);padding:10px 14px;text-align:left;cursor:pointer;font-family:inherit;font-size:13px;font-weight:700;letter-spacing:.05em;display:flex;align-items:center;justify-content:space-between">
+                <span data-i18n="📟 PAGE STATIONS">📟 PAGE STATIONS</span>
+                <span id="dapnet-page-toggle-icon">▶</span>
+              </button>
+              <div id="dapnet-page-panel-body" style="display:none;padding:12px;border-top:1px solid var(--lc-tan)">
+                <div id="dapnet-page-roster">
+                  <p class="text-muted" style="font-size:12px;margin:0" data-i18n="Loading…">Loading…</p>
+                </div>
+                <div class="form-group" style="margin-top:10px;margin-bottom:10px">
+                  <label style="font-size:11px" data-i18n="Also page this callsign (optional)">Also page this callsign (optional)</label>
+                  <input class="form-control mono" id="dapnet-page-adhoc-callsign" placeholder="W1AW" style="text-transform:uppercase;font-size:13px;max-width:180px" />
+                </div>
+                <div class="form-group" style="margin-bottom:6px">
+                  <label style="font-size:11px" data-i18n="Message">Message</label>
+                  <textarea class="form-control" id="dapnet-page-text" rows="2" maxlength="160" oninput="updateDapnetPageCharCount()" style="font-size:13px"></textarea>
+                  <p class="text-muted" style="font-size:11px;margin:4px 0 0" id="dapnet-page-char-count">0 / 80</p>
+                </div>
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;margin-bottom:10px">
+                  <input type="checkbox" id="dapnet-page-emergency" style="width:auto" />
+                  <span data-i18n="🚨 Mark as emergency (priority alert tone)">🚨 Mark as emergency (priority alert tone)</span>
+                </label>
+                <button class="btn btn-primary btn-sm" onclick="sendDapnetPage()" data-i18n="Send Page">Send Page</button>
+              </div>
+            </div>
+
             <!-- Digital Voice Last Heard Panel (shown when net has a digital voice config -- issue #26) -->
             <div id="dmr-heard-panel" class="session-checkin-tab-content" style="display:none;margin-bottom:12px;border:1px solid var(--lc-orange);border-radius:8px;overflow:hidden">
               <button onclick="toggleDmrPanel()" style="width:100%;background:rgba(255,153,0,0.12);border:none;color:var(--lc-orange);padding:10px 14px;text-align:left;cursor:pointer;font-family:inherit;font-size:13px;font-weight:700;letter-spacing:.05em;display:flex;align-items:center;justify-content:space-between">
@@ -1646,13 +1676,14 @@
   <script src="/static/js/branding.js?v=25"></script>
   <script src="/static/js/report.js?v=21"></script>
   <script src="/static/js/nets.js?v=39"></script>
-  <script src="/static/js/sessions.js?v=36"></script>
+  <script src="/static/js/sessions.js?v=37"></script>
   <script src="/static/js/checkins.js?v=48"></script>
   <script src="/static/js/history.js?v=23"></script>
-  <script src="/static/js/admin.js?v=52"></script>
+  <script src="/static/js/admin.js?v=53"></script>
   <script src="/static/js/schedules.js?v=24"></script>
-  <script src="/static/js/tokens.js?v=28"></script>
+  <script src="/static/js/tokens.js?v=29"></script>
   <script src="/static/js/dmr.js?v=21"></script>
+  <script src="/static/js/dapnet.js?v=1"></script>
   <script src="/static/js/aprs.js?v=40"></script>
   <script src="/static/vendor/leaflet/leaflet.js?v=1"></script>
   <script src="/static/js/aprs-map.js?v=41"></script>

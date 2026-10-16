@@ -57,7 +57,7 @@
 // silently ungated by app-shell caching and unavailable offline. Bumping a
 // shared file's version anywhere means bumping it in this list AND in every
 // one of the five precached pages' own tags, all to the same number.
-const CACHE_NAME = 'netcontrol-online-shell-v120';
+const CACHE_NAME = 'netcontrol-online-shell-v121';
 
 const PRECACHE_URLS = [
   '/',
@@ -82,14 +82,15 @@ const PRECACHE_URLS = [
   '/static/js/branding.js?v=25',
   '/static/js/report.js?v=21',
   '/static/js/nets.js?v=39',
-  '/static/js/sessions.js?v=36',
+  '/static/js/sessions.js?v=37',
   '/static/js/checkins.js?v=48',
   '/static/js/history.js?v=23',
-  '/static/js/admin.js?v=52',
+  '/static/js/admin.js?v=53',
   '/static/js/schedules.js?v=24',
-  '/static/js/tokens.js?v=28',
+  '/static/js/tokens.js?v=29',
   '/static/js/push.js?v=1',
   '/static/js/dmr.js?v=21',
+  '/static/js/dapnet.js?v=1',
   '/static/js/aprs.js?v=40',
   '/static/js/aprs-map.js?v=41',
   '/static/js/evac-zone-map.js?v=2',

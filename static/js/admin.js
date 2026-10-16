@@ -34,6 +34,13 @@ async function loadOrgEditForm() {
       const aprsKey = await apiFetch(`/orgs/${org.id}/aprs-key`);
       document.getElementById('org-edit-aprs-key').value = aprsKey.aprs_fi_api_key || '';
     } catch { /* not an org admin for this org, or none set -- leave blank */ }
+    // Same deal -- DAPNET credentials are a real secret, not part of OrganizationOut.
+    try {
+      const dapnet = await apiFetch(`/orgs/${org.id}/dapnet-credentials`);
+      document.getElementById('org-edit-dapnet-login').value = dapnet.dapnet_login || '';
+      document.getElementById('org-edit-dapnet-password').value = dapnet.dapnet_password || '';
+      document.getElementById('org-edit-dapnet-groups').value = dapnet.dapnet_transmitter_groups || '';
+    } catch { /* not an org admin for this org, or none set -- leave blank */ }
   } catch (e) { toast(e.message, 'error'); }
 }
 
@@ -64,6 +71,9 @@ async function saveOrgEdit() {
   const tagline = document.getElementById('org-edit-tagline').value.trim();
   const bannerMessage = document.getElementById('org-edit-banner').value.trim();
   const aprsKey = document.getElementById('org-edit-aprs-key').value.trim();
+  const dapnetLogin = document.getElementById('org-edit-dapnet-login').value.trim();
+  const dapnetPassword = document.getElementById('org-edit-dapnet-password').value.trim();
+  const dapnetGroups = document.getElementById('org-edit-dapnet-groups').value.trim();
   const registrationOpen = document.getElementById('org-edit-registration-open').checked;
   try {
     await apiFetch(`/orgs/${orgId}`, {
@@ -73,6 +83,14 @@ async function saveOrgEdit() {
     await apiFetch(`/orgs/${orgId}/aprs-key`, {
       method: 'PUT',
       body: JSON.stringify({ aprs_fi_api_key: aprsKey || null }),
+    });
+    await apiFetch(`/orgs/${orgId}/dapnet-credentials`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        dapnet_login: dapnetLogin || null,
+        dapnet_password: dapnetPassword || null,
+        dapnet_transmitter_groups: dapnetGroups || null,
+      }),
     });
     // Upload logo if a file was selected -- same two-step shape as the
     // instance-wide saveBranding() in branding.js.

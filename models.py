@@ -40,6 +40,13 @@ class User(Base):
     id = Column(Integer, primary_key=True, index=True)
     callsign = Column(String(12), unique=True, nullable=False, index=True)
     gmrs_callsign = Column(String(12), nullable=True)  # separate GMRS family license, if held (issue #23)
+    # Self-service opt-in (issue follow-up): this user holds their own DAPNET
+    # account + physical POCSAG pager, registered independently with DAPNET
+    # (this app has no way to provision or verify that). Only callsigns with
+    # this set appear in a net's paging roster -- see routers/dapnet.py's
+    # GET /nets/{id}/page/eligible -- so operators don't page someone who
+    # can't actually receive it.
+    has_dapnet_pager = Column(Boolean, default=False, nullable=False)
     name = Column(String(100), nullable=False)
     email = Column(String(255), unique=True, nullable=False, index=True)
     # Self-service (issue follow-up); shown in the Schedule sign-up roster
@@ -122,6 +129,16 @@ class Organization(Base):
     # a public-facing setting -- see routers/orgs.py's dedicated
     # GET/PUT /orgs/{id}/aprs-key for the org-admin-only read/write path.
     aprs_fi_api_key = Column(String(100), nullable=True)
+    # DAPNET (POCSAG paging network) credentials (issue follow-up) -- one
+    # login shared by every net in this org that sends a page, same
+    # one-key-per-org reasoning as aprs_fi_api_key above (and deliberately
+    # NOT exposed on OrganizationOut for the same reason -- see routers/orgs.py's
+    # dedicated GET/PUT /orgs/{id}/dapnet-credentials). dapnet_transmitter_groups
+    # is free text (comma-separated, e.g. "dl-all") because the right group
+    # name is region-specific to wherever this org's DAPNET transmitters are.
+    dapnet_login = Column(String(100), nullable=True)
+    dapnet_password = Column(String(200), nullable=True)
+    dapnet_transmitter_groups = Column(String(200), nullable=True)
     # Fediverse participation (issue follow-up) -- this org's own ActivityPub
     # actor (@slug@host), posting to Mastodon/etc. when a net session starts
     # and ends (see activitypub_delivery.py). Off by default; enabling it via
@@ -1188,3 +1205,31 @@ class ActivityPubInteraction(Base):
 
     def __repr__(self):
         return f"<ActivityPubInteraction org_id={self.org_id} kind={self.kind} post_id={self.post_id}>"
+
+
+class DapnetPageLog(Base):
+    """One row per attempted POCSAG page sent via DAPNET (issue follow-up) --
+    this sends real pages over shared, volunteer-run transmitter
+    infrastructure, so who-sent-what-to-whom-when is worth recording even
+    though this is a new logging pattern rather than a reused one (no
+    generic audit log exists elsewhere in this app). net_id/sent_by_user_id
+    are nullable with ON DELETE SET NULL, same reasoning as
+    ActivityPubPost.net_id -- a later net deletion or user removal should
+    never break this history. Recorded for both success and failure
+    (error_message set only on failure) so a misconfigured org's failed
+    attempts are visible too, not just successful sends."""
+    __tablename__ = "dapnet_page_log"
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    net_id = Column(Integer, ForeignKey("nets.id", ondelete="SET NULL"), nullable=True)
+    sent_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    recipient_callsigns = Column(Text, nullable=False)  # comma-separated
+    text = Column(String(200), nullable=False)
+    emergency = Column(Boolean, default=False, nullable=False)
+    success = Column(Boolean, nullable=False)
+    error_message = Column(Text, nullable=True)
+    sent_at = Column(UTCDateTime, default=utcnow, nullable=False)
+
+    def __repr__(self):
+        return f"<DapnetPageLog org_id={self.org_id} success={self.success} sent_at={self.sent_at}>"

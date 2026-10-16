@@ -451,6 +451,10 @@ async function loadSessionLive(sessionId) {
   document.getElementById('expected-panel-body').style.display = 'none';
   document.getElementById('expected-toggle-icon').textContent = '▶';
   document.getElementById('traffic-banner').style.display = 'none';
+  // Reset paging panel for fresh session -- reloaded on next open (issue follow-up)
+  dapnetPageLoaded = false;
+  document.getElementById('dapnet-page-panel-body').style.display = 'none';
+  document.getElementById('dapnet-page-toggle-icon').textContent = '▶';
   try {
     const s = await apiFetch(`/sessions/${sessionId}`);
     const ended = !!s.ended_at;

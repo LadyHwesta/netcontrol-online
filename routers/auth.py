@@ -137,6 +137,10 @@ class GmrsCallsignUpdate(BaseModel):
     gmrs_callsign: Optional[str] = None
 
 
+class DapnetPagerUpdate(BaseModel):
+    has_dapnet_pager: bool
+
+
 class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str
@@ -614,6 +618,23 @@ async def update_gmrs_callsign(
     """Self-service: set or clear the operator's own GMRS callsign (issue #23)
     — separate from their amateur callsign, used as Net Control on GMRS nets."""
     current_user.gmrs_callsign = (data.gmrs_callsign or "").strip().upper() or None
+    await db.commit()
+    await db.refresh(current_user)
+    return current_user
+
+
+@router.patch("/auth/dapnet-pager", response_model=UserOut)
+async def update_dapnet_pager(
+    data: DapnetPagerUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Self-service: the operator confirms (or retracts) that they hold
+    their own DAPNET account + physical POCSAG pager (issue follow-up) --
+    this app has no way to verify that independently, so only opted-in
+    callsigns are offered as paging targets (see routers/dapnet.py's
+    GET /nets/{id}/page/eligible)."""
+    current_user.has_dapnet_pager = data.has_dapnet_pager
     await db.commit()
     await db.refresh(current_user)
     return current_user

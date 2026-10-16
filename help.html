@@ -165,6 +165,14 @@
         <div class="card" style="margin-bottom:16px">
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="CHANGELOG">CHANGELOG</h3>
 
+          <div style="border-left:3px solid var(--lc-red);padding-left:12px;margin-bottom:14px">
+            <div style="font-size:12px;font-weight:700;color:var(--lc-red);margin-bottom:4px">2026-10-15 — POCSAG Paging via DAPNET (v2.59.0) — ⚠ pending live verification</div>
+            <ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.7">
+              <li>New <strong>📟 Page Stations</strong> panel in a net's check-in tab, alongside Expected Stations — sends a short alert to members' physical POCSAG pagers via <a href="https://hampager.de" target="_blank" style="color:var(--lc-orange)">DAPNET</a>, for members not reachable over the net or DMR. An org admin sets one DAPNET login + transmitter group(s) for the whole org under <strong>Admin → Your Organization</strong>; a member opts in to being paged with a new "I have a DAPNET pager" checkbox under <strong>Account</strong> — this app can't verify a DAPNET account on its own, so only opted-in callsigns show up as paging targets. Supports both a mass send to everyone opted in and an individual ad-hoc callsign.</li>
+              <li><strong>This one ships without a real-world verification pass</strong> — DAPNET requires its own separate, manually-approved account (a multi-day process at hampager.de) that wasn't available yet while building this. Everything is covered by mocked-HTTP tests, but no one has confirmed a page actually lands on a real pager yet. Treat this as untested in practice until that happens.</li>
+            </ul>
+          </div>
+
           <div style="border-left:3px solid var(--lc-orange);padding-left:12px;margin-bottom:14px">
             <div style="font-size:12px;font-weight:700;color:var(--lc-orange);margin-bottom:4px">2026-09-29 — Expected Stations: "Almost There" List (v2.58.0)</div>
             <ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.7">
