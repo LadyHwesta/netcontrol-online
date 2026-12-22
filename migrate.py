@@ -376,24 +376,41 @@ MIGRATIONS = [
     # Backfill: an instance upgrading from single-tenant gets one auto-created
     # "default" org containing every existing user/net, with access unchanged
     # from before this migration (existing admins become that org's admins too).
-    # Guarded so it's a no-op on a fresh install (no users yet) and a no-op on
-    # re-run (organizations already exists / rows already backfilled).
-    ("multi-tenancy: create default org for pre-existing data",
-     """INSERT INTO organizations (name, slug, created_at)
-        SELECT COALESCE((SELECT value FROM system_settings WHERE key = 'org_name'), 'Default Organization'),
-               'default', NOW()
-        WHERE EXISTS (SELECT 1 FROM users)
-          AND NOT EXISTS (SELECT 1 FROM organizations WHERE slug = 'default')"""),
-    ("multi-tenancy: backfill memberships into default org",
-     """INSERT INTO organization_memberships (org_id, user_id, role, approved, created_at)
-        SELECT o.id, u.id, CASE WHEN u.is_admin THEN 'admin' ELSE 'member' END, TRUE, NOW()
-        FROM users u, organizations o
-        WHERE o.slug = 'default'
-          AND NOT EXISTS (SELECT 1 FROM organization_memberships m WHERE m.user_id = u.id AND m.org_id = o.id)"""),
+    #
+    # This whole script runs on every deploy, so the move must only ever happen
+    # once: it's a single statement that does nothing as soon as ANY org exists.
+    # (It used to be two, and the memberships half re-ran on every deploy,
+    # giving every user of every other org an approved membership in "default".)
+    # It's also a no-op on a fresh install, where the only user is the seeded
+    # platform admin (bootstrap.py), who deliberately belongs to no org.
+    #
+    # create_all() makes the organizations table with every current column but
+    # no database-level defaults, so each NOT NULL column has to be given a
+    # value here -- tests/test_migrate_default_org.py checks that.
+    ("organizations: NOT NULL columns the default org needs",
+     """ALTER TABLE organizations
+         ADD COLUMN IF NOT EXISTS registration_open BOOLEAN NOT NULL DEFAULT TRUE,
+         ADD COLUMN IF NOT EXISTS activitypub_enabled BOOLEAN NOT NULL DEFAULT FALSE"""),
+    ("multi-tenancy: move a single-tenant instance into a default org",
+     """WITH new_org AS (
+            INSERT INTO organizations (name, slug, registration_open, activitypub_enabled, created_at)
+            SELECT COALESCE((SELECT value FROM system_settings WHERE key = 'org_name'), 'Default Organization'),
+                   'default', TRUE, FALSE, NOW()
+            WHERE NOT EXISTS (SELECT 1 FROM organizations)
+              AND (EXISTS (SELECT 1 FROM users WHERE NOT is_admin) OR EXISTS (SELECT 1 FROM nets))
+            RETURNING id)
+        INSERT INTO organization_memberships (org_id, user_id, role, approved, created_at)
+        SELECT new_org.id, u.id, CASE WHEN u.is_admin THEN 'admin' ELSE 'member' END, TRUE, NOW()
+        FROM users u, new_org"""),
+    # Only for approved members of the default org: anyone else without a
+    # current org (the platform admin, someone awaiting approval elsewhere)
+    # is meant to have none.
     ("multi-tenancy: backfill users.current_org_id into default org",
-     """UPDATE users SET current_org_id = (SELECT id FROM organizations WHERE slug = 'default')
-        WHERE current_org_id IS NULL
-          AND EXISTS (SELECT 1 FROM organizations WHERE slug = 'default')"""),
+     """UPDATE users SET current_org_id = o.id
+        FROM organizations o
+        WHERE o.slug = 'default' AND users.current_org_id IS NULL
+          AND EXISTS (SELECT 1 FROM organization_memberships m
+                      WHERE m.user_id = users.id AND m.org_id = o.id AND m.approved)"""),
     ("multi-tenancy: backfill nets.org_id into default org",
      """UPDATE nets SET org_id = (SELECT id FROM organizations WHERE slug = 'default')
         WHERE org_id IS NULL
