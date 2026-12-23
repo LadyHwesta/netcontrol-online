@@ -834,7 +834,7 @@
     }
     .auth-tab.active { color: var(--lc-orange); border-bottom-color: var(--lc-orange); }
     #auth-error { color: var(--lc-red); font-size: 10px; margin-bottom: 10px; display: none; padding: 0 20px; text-transform: uppercase; letter-spacing: .5px; }
-    #tab-login, #tab-register { padding: 16px 20px 20px; }
+    #tab-clublink, #tab-login, #tab-register { padding: 16px 20px 20px; }
 
     /* ===== CHECKIN ROW ===== */
     .checkin-new-row { display: flex; gap: 8px; margin-bottom: 16px; align-items: flex-end; flex-wrap: wrap; }
