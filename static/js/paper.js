@@ -154,7 +154,7 @@ async function printPaper(btn) {
     win.document.close();
     closePaperModal('paper-print-modal');
     win.focus();
-    setTimeout(() => win.print(), 300);
+    setTimeout(() => printPaperParts(win, [wantScript && 'script', wantRoster && 'roster'].filter(Boolean)), 300);
   } catch (e) {
     win.close();
     toast(e.message, 'error');
@@ -162,13 +162,25 @@ async function printPaper(btn) {
   }
 }
 
+// The script and the roster are separate print jobs. A page break alone would
+// put the roster on the back of the script on a double-sided printer.
+function printPaperParts(win, [part, ...rest]) {
+  if (rest.length) {
+    win.addEventListener('afterprint', () => setTimeout(() => win.closed || printPaperParts(win, rest), 300), { once: true });
+  }
+  win.document.getElementById(`print-${part}`).click();
+}
+
 function paperDocument(net, when, script, pages) {
+  // The title is the file name when it's saved as a PDF.
+  const button = (part, label) => `<button id="print-${part}" data-title="${escapeHtml(`${net.name} - ${part === 'script' ? t('Script') : t('Roster')}`).replace(/"/g, '&quot;')}"
+    onclick="document.body.dataset.part='${part}';document.title=this.dataset.title;window.print()">${label}</button>`;
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escapeHtml(net.name)}</title><style>
     :root { --lc-orange: #000; --lc-blue: #000; }
     @page { margin: 12mm; }
     body { margin: 0; color: #000; background: #fff; font-family: Arial, Helvetica, sans-serif; }
     .bar { padding: 12px; text-align: center; background: #eee; }
-    .bar button { font-size: 16px; padding: 8px 22px; }
+    .bar button { font-size: 16px; padding: 8px 22px; margin: 4px; }
     .script { font-size: 13pt; line-height: 1.5; max-width: 186mm; margin: 0 auto; }
     .script .text { white-space: pre-wrap; overflow-wrap: anywhere; }
     .script header { border-bottom: 1px solid #000; margin-bottom: 5mm; padding-bottom: 2mm; }
@@ -178,8 +190,12 @@ function paperDocument(net, when, script, pages) {
     .page { break-before: page; } .page:first-child { break-before: auto; }
     .page svg { display: block; margin: 0 auto; }
     @media screen { .script, .page { padding: 8mm 0; } .page svg { max-width: 100%; height: auto; } .script { padding-left: 4mm; padding-right: 4mm; } }
-    @media print { .bar { display: none; } }
-  </style></head><body><div class="bar"><button onclick="window.print()">${t('Print')}</button></div><main>
+    @media screen { body { background: #ccc; } .script, .page { background: #fff; max-width: 210mm; margin: 6mm auto; box-sizing: border-box; } }
+    @media print {
+      .bar, body[data-part="script"] .page, body[data-part="roster"] .script { display: none; }
+      body[data-part="roster"] .script + .page { break-before: auto; }
+    }
+  </style></head><body><div class="bar">${script ? button('script', t('Print Script')) : ''}${pages.length ? button('roster', t('Print Roster')) : ''}</div><main>
     ${script ? `<section class="script"><header><strong>${escapeHtml(net.name)}</strong><br>${escapeHtml(when)}</header><div class="text">${script}</div></section>` : ''}
     ${pages.map(svg => `<section class="page">${svg}</section>`).join('')}
   </main></body></html>`;
