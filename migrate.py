@@ -816,11 +816,32 @@ MIGRATIONS = [
          received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
          liked_at TIMESTAMPTZ,
          UNIQUE (kind, remote_object_id))"""),
+
+    # v2.59.0 added these to models.py only, so existing databases never got them.
+    ("users: has_dapnet_pager",
+     "ALTER TABLE users ADD COLUMN IF NOT EXISTS has_dapnet_pager BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("organizations: dapnet_login",
+     "ALTER TABLE organizations ADD COLUMN IF NOT EXISTS dapnet_login VARCHAR(100)"),
+    ("organizations: dapnet_password",
+     "ALTER TABLE organizations ADD COLUMN IF NOT EXISTS dapnet_password VARCHAR(200)"),
+    ("organizations: dapnet_transmitter_groups",
+     "ALTER TABLE organizations ADD COLUMN IF NOT EXISTS dapnet_transmitter_groups VARCHAR(200)"),
 ]
 
 # ---------------------------------------------------------------------------
 # Runner
 # ---------------------------------------------------------------------------
+
+def missing_columns(cur) -> list[str]:
+    """Columns models.py expects that the database doesn't have. init_db()
+    creates missing tables but never adds a column to an existing one, so a
+    column without a migration above breaks every query on its table."""
+    import models  # noqa: F401  (registers every table)
+    from database import Base
+    cur.execute("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema()")
+    have = set(cur.fetchall())
+    return [f"{t.name}.{c.name}" for t in Base.metadata.sorted_tables for c in t.columns if (t.name, c.name) not in have]
+
 
 def run():
     # Base tables are normally already there from a previous app startup
@@ -867,10 +888,14 @@ def run():
             print(f"     {e}")
             errors += 1
 
+    missing = missing_columns(cur)
     cur.close()
     conn.close()
 
     print()
+    if missing:
+        # Stops deploy.sh before it restarts the app into a broken state.
+        sys.exit(f"The database is missing columns the app needs; add a migration for: {', '.join(missing)}")
     if errors:
         print(f"Completed with {errors} error(s). Review output above.")
         sys.exit(1)
