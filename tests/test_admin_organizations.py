@@ -14,6 +14,11 @@ Tests for the super admin role redefinition (issue follow-up):
 
 from helpers import auth
 
+from sqlalchemy import update
+
+from database import SessionLocal
+from models import OrganizationMembership
+
 
 def _found_org(client, callsign, org_slug, org_name, email=None):
     """Registers a founder for a brand new org; returns (user_id, org_id)."""
@@ -27,15 +32,12 @@ def _found_org(client, callsign, org_slug, org_name, email=None):
 
 
 class TestOrgsMineForSuperAdmin:
-    def test_super_admin_sees_every_org_including_ones_not_a_member_of(self, client, admin_headers, net):
+    def test_only_lists_real_memberships(self, client, admin_headers, net):
         other_founder_id, _ = _found_org(client, "W9OTHER", "otherorg", "Other Org")
         client.patch(f"/admin/users/{other_founder_id}/approve", headers=admin_headers)
 
         mine = client.get("/orgs/mine", headers=admin_headers).json()
-        slugs = {o["slug"] for o in mine}
-        assert "otherorg" in slugs
-        assert all(o["role"] == "admin" for o in mine)
-        assert all(o["roles"] == ["admin"] for o in mine)
+        assert {o["slug"] for o in mine} == {"default"}   # the one they founded themselves
 
     def test_plain_user_still_scoped_to_their_own_orgs(self, client, user_headers, net):
         mine = client.get("/orgs/mine", headers=user_headers).json()
@@ -57,20 +59,22 @@ class TestAdminOrganizations:
         assert row["pending_count"] == 0
         assert row["net_count"] == 1
 
-    def test_includes_orphaned_org_unlike_get_orgs(self, client, admin_headers):
+    async def test_includes_orphaned_org_unlike_get_orgs(self, client, admin_headers):
         founder_id, org_id = _found_org(client, "W8ORPHAN", "orphanorg", "Orphan Org")
-        # Demote the org's only admin to a plain member (a super admin can do
-        # this to someone else's org; the endpoint only blocks self-demotion)
-        # -- the membership row survives (nothing for _delete_orphaned_orgs
-        # to clean up), but the org no longer has an approved ADMIN, which is
-        # exactly what GET /orgs's filter excludes.
-        resp = client.patch(
-            f"/orgs/{org_id}/members/{founder_id}/role", json={"role": "member"}, headers=admin_headers,
-        )
-        assert resp.status_code == 200, resp.text
+        # Demote the org's only admin to a plain member -- the membership row
+        # survives (nothing for _delete_orphaned_orgs to clean up), but the
+        # org no longer has an approved ADMIN, which is exactly what GET
+        # /orgs's filter excludes.
+        async with SessionLocal() as db:
+            await db.execute(update(OrganizationMembership).where(OrganizationMembership.org_id == org_id).values(role="member"))
+            await db.commit()
 
         public_slugs = {o["slug"] for o in client.get("/orgs").json()}
         assert "orphanorg" not in public_slugs
 
         admin_slugs = {o["slug"] for o in client.get("/admin/organizations", headers=admin_headers).json()}
         assert "orphanorg" in admin_slugs
+
+        # ...where it's flagged, and an existing member can be put in charge.
+        listed = next(o for o in client.get("/admin/organizations", headers=admin_headers).json() if o["slug"] == "orphanorg")
+        assert listed["needs_admin"] is True

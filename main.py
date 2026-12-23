@@ -25,6 +25,7 @@ from slowapi.errors import RateLimitExceeded
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import settings_store
 from bootstrap import ensure_default_admin
 from database import SessionLocal, get_db, init_db
 from models import Net, Organization
@@ -35,7 +36,7 @@ from routers.helpers import STATIC_DIR, UPLOADS_DIR, _get_setting, _public_base_
 from routers import (
     activitypub, admin, aprs, assignments, auth, callsign_lookup, checkins, dapnet, digital_voice, evac_zones,
     expected_stations, fediverse, history, incident_feed, incidents, maintenance, nets, orgs, public, push, schedules,
-    sessions, support, tactical, traffic, translation,
+    sessions, support, tactical, traffic, translation, system_settings,
 )
 
 load_dotenv()
@@ -82,6 +83,7 @@ async def lifespan(_app):
     # as the primary bootstrap path. Uses its own short-lived session
     # (get_db() is a FastAPI request dependency, not callable directly here).
     async with SessionLocal() as db:
+        await settings_store.refresh(db)
         await ensure_default_admin(db)
     yield
 
@@ -97,6 +99,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.add_middleware(settings_store.SettingsRefreshMiddleware)
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
@@ -119,6 +123,7 @@ app.include_router(schedules.router)
 app.include_router(digital_voice.router)
 app.include_router(aprs.router)
 app.include_router(admin.router)
+app.include_router(system_settings.router)
 app.include_router(public.router)
 app.include_router(support.router)
 app.include_router(translation.router)
@@ -153,6 +158,14 @@ def serve_frontend():
 @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
 def serve_admin():
     return _serve_html("admin.html")
+
+
+@app.get("/system", response_class=HTMLResponse, include_in_schema=False)
+def serve_system():
+    """Runs the site itself: organizations, accounts, settings. Separate from
+    /admin, which is for running one organization. Every endpoint behind it
+    requires User.is_admin; the page itself holds nothing private."""
+    return _serve_html("system.html")
 
 
 @app.get("/tokens", response_class=HTMLResponse, include_in_schema=False)

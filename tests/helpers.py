@@ -5,12 +5,15 @@ from fastapi.testclient import TestClient
 
 def register(client: TestClient, callsign="W1TEST", name="Test User",
              email="test@example.com", password="testpass123"):
-    """POST /auth/register and return the Response."""
+    """POST /auth/register and return the Response. The first call in a test
+    creates the "Default" organization; later ones ask to join it."""
     return client.post("/auth/register", json={
         "callsign": callsign,
         "name": name,
         "email": email,
         "password": password,
+        "org_slug": "default",
+        "org_website_url": "https://default.example.org",
     })
 
 

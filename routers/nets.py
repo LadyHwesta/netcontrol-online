@@ -127,23 +127,20 @@ async def list_users(net_id: Optional[int] = None, current_user: User = Depends(
 
 @router.get("/nets", response_model=list[NetOut])
 async def list_nets(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    if current_user.is_admin:
-        # Super admins see every net, across every org
-        nets = (await db.execute(select(Net).order_by(Net.name))).scalars().all()
-    else:
-        # Owned nets + nets shared with this user + nets shared with all,
-        # scoped to the org the user is currently working as (issue #1)
-        shared_net_ids = (
-            select(NetShare.net_id)
-            .filter(or_(NetShare.user_id == current_user.id, NetShare.user_id == None))
-            .scalar_subquery()
-        )
-        nets = (
-            (await db.execute(select(Net).filter(
-                Net.org_id == current_user.current_org_id,
-                or_(Net.owner_id == current_user.id, Net.id.in_(shared_net_ids)),
-            ).order_by(Net.name))).scalars().all()
-        )
+    # Owned nets + nets shared with this user + nets shared with all, scoped
+    # to the org the user is currently working as (issue #1). The same for a
+    # system admin: GET /admin/nets is the site-wide list.
+    shared_net_ids = (
+        select(NetShare.net_id)
+        .filter(or_(NetShare.user_id == current_user.id, NetShare.user_id == None))
+        .scalar_subquery()
+    )
+    nets = (
+        (await db.execute(select(Net).filter(
+            Net.org_id == current_user.current_org_id,
+            or_(Net.owner_id == current_user.id, Net.id.in_(shared_net_ids)),
+        ).order_by(Net.name))).scalars().all()
+    )
     return [await _net_to_out(n, current_user, db) for n in nets]
 
 
@@ -226,7 +223,7 @@ async def transfer_net_owner(net_id: int, data: NetOwnerUpdate, current_user: Us
     """Reassign a net's owner — previously the only way to change who
     controls a net was deleting and recreating it (issue follow-up).
     Available to the net's current owner (hand off to someone else), an
-    admin of the net's own org, or a super admin. The new owner must
+    admin of the net's own org, or a system admin (from /system). The new owner must
     already be an approved member of the net's org — unlike Move a Net
     (which only warns about this, since the admin may fix it in either
     order), this is a deliberate single assignment so it's enforced

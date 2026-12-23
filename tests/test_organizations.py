@@ -346,14 +346,13 @@ class TestOrgEditing:
         resp = client.patch(f"/orgs/{org_b_id}", json={"name": "Hijacked"}, headers=auth(token_a))
         assert resp.status_code == 403
 
-    def test_super_admin_can_edit_any_org(self, client):
+    def test_system_admin_cannot_edit_an_org_they_are_not_in(self, client):
         super_token = _bootstrap_super_admin(client)
         token_a = _org_owner(client, super_token, "W1AORG", "org-a", "Org A")
         org_a_id = client.get("/auth/me", headers=auth(token_a)).json()["current_org_id"]
 
-        resp = client.patch(f"/orgs/{org_a_id}", json={"name": "Fixed by Super Admin"}, headers=auth(super_token))
-        assert resp.status_code == 200
-        assert resp.json()["name"] == "Fixed by Super Admin"
+        resp = client.patch(f"/orgs/{org_a_id}", json={"name": "Renamed"}, headers=auth(super_token))
+        assert resp.status_code == 403
 
     def test_org_admin_can_set_tagline(self, client):
         register(client, "W1OWN", "Owner", "owner@example.com")
@@ -578,13 +577,13 @@ class TestOrgLogo:
         resp = client.post(f"/orgs/{org_b_id}/logo", files=self._logo_file(), headers=auth(token_a))
         assert resp.status_code == 403
 
-    def test_super_admin_can_upload_logo_for_any_org(self, client):
+    def test_system_admin_cannot_upload_logo_for_an_org_they_are_not_in(self, client):
         super_token = _bootstrap_super_admin(client)
         token_a = _org_owner(client, super_token, "W1AORG", "org-a", "Org A")
         org_a_id = client.get("/auth/me", headers=auth(token_a)).json()["current_org_id"]
 
         resp = client.post(f"/orgs/{org_a_id}/logo", files=self._logo_file(), headers=auth(super_token))
-        assert resp.status_code == 204
+        assert resp.status_code == 403
 
 
 class TestOrgMemberRoles:
@@ -680,15 +679,18 @@ class TestOrgMemberRoles:
         resp = client.patch(f"/orgs/{org_b_id}/members/{b_id}/role", json={"role": "member"}, headers=auth(token_a))
         assert resp.status_code == 403
 
-    def test_super_admin_can_change_role_in_any_org(self, client):
+    def test_system_admin_changes_a_role_from_the_system_page_only(self, client):
         super_token = _bootstrap_super_admin(client)
         owner_token = _org_owner(client, super_token, "W1AORG", "orga", "Org A")
         org_id = client.get("/auth/me", headers=auth(owner_token)).json()["current_org_id"]
         member_id = self._approved_member(client, owner_token, org_id, "W2MEM")
 
         resp = client.patch(f"/orgs/{org_id}/members/{member_id}/role", json={"role": "admin"}, headers=auth(super_token))
-        assert resp.status_code == 200
-        assert resp.json()["role"] == "admin"
+        assert resp.status_code == 403
+        resp = client.post(f"/admin/users/{member_id}/orgs", json={"org_id": org_id, "role": "admin"}, headers=auth(super_token))
+        assert resp.status_code == 201
+        members = client.get(f"/orgs/{org_id}/members", headers=auth(owner_token)).json()
+        assert next(m for m in members if m["user_id"] == member_id)["role"] == "admin"
 
     def test_unknown_member_404(self, client):
         super_token = _bootstrap_super_admin(client)
@@ -804,14 +806,6 @@ class TestOrgSwitching:
         assert mine[0]["slug"] == "default"
 
     def test_join_second_org_then_switch(self, client):
-        # Deliberately NOT the instance's first-ever user (a super admin) --
-        # super admin redefinition (issue follow-up) means GET /orgs/mine
-        # returns every org on the instance for one of those regardless of
-        # membership/approval, which is exactly what this test wants to
-        # exercise the ABSENCE of: an ordinary org admin's own view staying
-        # scoped to orgs they actually hold an approved membership in. See
-        # TestOrgsMineForSuperAdmin in test_admin_organizations.py for the
-        # super-admin-sees-everything behavior itself.
         super_token = _bootstrap_super_admin(client)
         token = _org_owner(client, super_token, "W1OWN", "first-org", "First Org")
 
@@ -826,11 +820,11 @@ class TestOrgSwitching:
         mine_before = client.get("/orgs/mine", headers=auth(token)).json()
         assert len(mine_before) == 1
 
-        me = client.get("/auth/me", headers=auth(token)).json()
-        approve = client.patch(
-            f"/orgs/{second_org_id}/members/{me['id']}/approve", headers=auth(super_token),
-        )
+        waiting = client.get("/orgs/requests", headers=auth(token)).json()
+        assert [o["id"] for o in waiting] == [second_org_id]
+        approve = client.patch(f"/admin/organizations/{second_org_id}/approve", headers=auth(super_token))
         assert approve.status_code == 204
+        assert client.get("/orgs/requests", headers=auth(token)).json() == []
 
         mine = client.get("/orgs/mine", headers=auth(token)).json()
         assert len(mine) == 2
@@ -923,16 +917,16 @@ class TestCrossOrgIsolation:
         resp2 = client.post(f"/sessions/{session_a['id']}/checkins", json={"callsign": "W9ORGB"}, headers=auth(token_b))
         assert resp2.status_code in (403, 404)
 
-    def test_super_admin_bypasses_org_scoping(self, client):
+    def test_system_admin_does_not_bypass_org_scoping(self, client):
         super_token = _bootstrap_super_admin(client)  # W0SUPER -- first-ever user -> super admin
         token_a = _org_owner(client, super_token, "W1AORG", "org-a", "Org A")
         net_a = client.post("/nets", json={"name": "Org A Net", "is_ares": False}, headers=auth(token_a)).json()
 
-        resp = client.get(f"/nets/{net_a['id']}", headers=auth(super_token))
-        assert resp.status_code == 200
-
-        all_nets = client.get("/nets", headers=auth(super_token)).json()
-        assert any(n["id"] == net_a["id"] for n in all_nets)
+        headers = auth(super_token)
+        assert client.get(f"/nets/{net_a['id']}", headers=headers).status_code == 404
+        assert client.delete(f"/nets/{net_a['id']}", headers=headers).status_code == 404
+        assert client.get("/nets", headers=headers).json() == []
+        assert client.patch("/auth/current-org", json={"org_id": net_a["org_id"]}, headers=headers).status_code == 403
 
 
 class TestOrgNetOwnership:

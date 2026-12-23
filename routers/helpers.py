@@ -501,39 +501,38 @@ async def _get_or_create_org(
     """Multi-tenancy (issue #1) join-or-create: resolves the org for a slug,
     creating it if it doesn't exist yet. Returns (org, created) — the caller
     uses `created` to decide whether this registrant becomes that org's
-    (pending-super-admin-approval) admin or a pending member of an existing
-    org instead (its own admin must approve). Omitting slug/name entirely
-    resolves to the "default" org — the pre-multi-tenancy single-tenant
-    bootstrap path: first-ever registration creates it, everyone after that
-    requests to join it. A real "create a new org" request (org_slug or
-    org_name given) requires a website URL so a super admin reviewing it has
-    something to verify it against; the bare default-org bootstrap path does
-    not, since nothing about it was actually requested by the caller.
+    (pending-system-admin-approval) admin or a pending member of an existing
+    org instead (its own admin must approve). One of the two is required:
+    there's deliberately no fallback org to land in, since that put people
+    in a "default" organization they never chose. Creating an org requires a
+    website URL so the system admin reviewing it has something to verify it
+    against.
 
     block_invite_only (issue follow-up): when True, resolving to an
     EXISTING org with registration_open=False raises 403 instead of
     returning it. Passed by the two genuinely self-service join paths
     (routers/auth.py's register(), routers/orgs.py's join_org()) — never by
     the admin-authenticated callers (routers/admin.py's admin_create_user()
-    founding a brand new org on a super admin's behalf), for which joining
+    founding a brand new org on a system admin's behalf), for which joining
     a member into an invite-only org directly is the intended way in."""
-    slug = org_slug or (_slugify(org_name) if org_name else "default")
+    if not (org_slug or (org_name or "").strip()):
+        raise HTTPException(400, "Choose an organization to join, or give a name for a new one")
+    slug = org_slug or _slugify(org_name)
     org = (await db.execute(select(Organization).filter(Organization.slug == slug))).scalar_one_or_none()
     if org:
         if block_invite_only and not org.registration_open:
             raise HTTPException(403, "This organization isn't accepting new registrations — contact an admin for an invite.")
         return org, False
     website = (org_website_url or "").strip()
-    if org_slug or org_name:
-        if not website:
-            raise HTTPException(400, "Organization website URL is required when creating a new organization")
-        # Restricted to http(s) — this gets rendered as a clickable link in the
-        # admin approval queue, so anything else (e.g. a javascript: URI) would
-        # be a stored-XSS vector against whoever reviews it.
-        if not re.match(r"^https?://", website, re.IGNORECASE):
-            raise HTTPException(400, "Organization website URL must start with http:// or https://")
-    name = org_name or (await _get_setting("org_name", db) if slug == "default" else None) or slug.replace("-", " ").title()
-    org = Organization(name=name, slug=slug, website_url=website or None)
+    if not website:
+        raise HTTPException(400, "Organization website URL is required when creating a new organization")
+    # Restricted to http(s) — this gets rendered as a clickable link in the
+    # admin approval queue, so anything else (e.g. a javascript: URI) would
+    # be a stored-XSS vector against whoever reviews it.
+    if not re.match(r"^https?://", website, re.IGNORECASE):
+        raise HTTPException(400, "Organization website URL must start with http:// or https://")
+    name = (org_name or "").strip() or slug.replace("-", " ").title()
+    org = Organization(name=name, slug=slug, website_url=website)
     db.add(org)
     await db.flush()
     return org, True
@@ -580,7 +579,7 @@ async def _create_invited_user(
     would be created with no way to ever become usable. Raises
     HTTPException on a duplicate callsign/email, same as registration."""
     if not _smtp_configured():
-        raise HTTPException(400, "Email must be configured (Admin → Email) before creating operator accounts this way — the invite link is sent by email.")
+        raise HTTPException(400, "Email must be configured (System → Email) before creating operator accounts this way — the invite link is sent by email.")
     if (await db.execute(select(User).filter(User.callsign == callsign))).scalar_one_or_none():
         raise HTTPException(400, "Callsign already registered")
     if (await db.execute(select(User).filter(User.email == email))).scalar_one_or_none():
@@ -765,6 +764,21 @@ async def _org_role_set(org_id: int, user_id: int, db: AsyncSession) -> set[str]
     return roles
 
 
+async def _settle_current_org(user: User, org_id: int, db: AsyncSession) -> None:
+    """Call after approving `user` into org_id. Net access follows
+    current_org_id, so it must never point at an organization the user isn't
+    an approved member of: registration sets it to the one they asked for,
+    before anyone has said yes."""
+    if user.current_org_id is not None:
+        approved = (await db.execute(select(OrganizationMembership.id).filter(
+            OrganizationMembership.org_id == user.current_org_id, OrganizationMembership.user_id == user.id,
+            OrganizationMembership.approved == True,
+        ))).scalar_one_or_none()
+        if approved:
+            return
+    user.current_org_id = org_id
+
+
 async def _grant_default_net_control_op(membership_id: int, db: AsyncSession) -> None:
     """Grants net_control_op on a freshly-approved non-admin membership,
     unless it already somehow holds it -- the "approve someone, they get
@@ -789,7 +803,7 @@ async def _net_to_out(net: Net, user: User, db: AsyncSession) -> NetOut:
     owner = (await db.execute(select(User).filter(User.id == net.owner_id))).scalar_one_or_none()
     all_share = next((s for s in shares if s.user_id is None), None)
     out = NetOut.model_validate(net)
-    out.is_owner = (net.owner_id == user.id or user.is_admin)
+    out.is_owner = net.owner_id == user.id
     out.shared_with_all = all_share is not None
     out.can_edit_all = bool(all_share and all_share.can_edit)
     out.shared_user_ids = [s.user_id for s in shares if s.user_id is not None]
@@ -801,10 +815,11 @@ async def _net_to_out(net: Net, user: User, db: AsyncSession) -> NetOut:
 
 
 async def _get_owned_net(net_id: int, user: User, db: AsyncSession) -> Net:
-    """Fetch a net; require owner or admin. Non-admins are further scoped to
-    their current org (issue #1) — a net in a different org 404s rather than
-    403s, so its existence isn't leaked across tenants. Super admins bypass
-    org scoping entirely, same as they already bypass ownership. Deliberately
+    """Fetch a net; require its owner, working in the net's own org (issue
+    #1) — a net in a different org 404s rather than 403s, so its existence
+    isn't leaked across tenants. A system admin gets no special access here:
+    User.is_admin is for running the site (/system), not for what's inside
+    an organization. Deliberately
     NOT satisfied by an edit-rights share (see _get_editable_net below) —
     reserved for destructive/sensitive actions: deleting the net, and
     managing sharing itself (an editor granting themselves or others further
@@ -812,8 +827,6 @@ async def _get_owned_net(net_id: int, user: User, db: AsyncSession) -> Net:
     net = (await db.execute(select(Net).filter(Net.id == net_id))).scalar_one_or_none()
     if not net:
         raise HTTPException(404, "Net not found")
-    if user.is_admin:
-        return net
     if net.org_id != user.current_org_id:
         raise HTTPException(404, "Net not found")
     if net.owner_id != user.id:
@@ -849,13 +862,11 @@ async def _get_editable_net(net_id: int, user: User, db: AsyncSession) -> Net:
 
 
 async def _get_net_for_user(net_id: int, user: User, db: AsyncSession) -> Net:
-    """Fetch a net; allow owner, admin, or user the net is shared with.
-    Org-scoped for non-admins the same way as _get_owned_net above."""
+    """Fetch a net; allow its owner or a user it's shared with. Org-scoped
+    the same way as _get_owned_net above."""
     net = (await db.execute(select(Net).filter(Net.id == net_id))).scalar_one_or_none()
     if not net:
         raise HTTPException(404, "Net not found")
-    if user.is_admin:
-        return net
     if net.org_id != user.current_org_id:
         raise HTTPException(404, "Net not found")
     if net.owner_id == user.id:
@@ -883,7 +894,7 @@ async def _get_net_for_role(net_id: int, user: User, db: AsyncSession, role: str
     endpoints (issue follow-up); net_control_op access itself is still just
     _get_editable_net, unchanged."""
     net = await _get_net_for_user(net_id, user, db)  # raises 403/404; also org-scopes
-    if net.owner_id == user.id or user.is_admin:
+    if net.owner_id == user.id:
         return net
     shares = (await db.execute(select(NetShare).filter(
         NetShare.net_id == net_id, or_(NetShare.user_id == user.id, NetShare.user_id == None),

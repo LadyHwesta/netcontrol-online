@@ -97,8 +97,7 @@ class TestOrgBannerMessage:
         assert resp.status_code == 403
 
     def test_second_org_banner_is_independent(self, client, admin_headers):
-        """A super admin belongs to multiple orgs after founding a second one
-        -- each org's banner is its own row, not a shared instance setting."""
+        """Each org's banner is its own, not a shared instance setting."""
         register(client, "W2FOUNDER", "Second Founder", "founder2@example.com")
         users = client.get("/admin/users", headers=admin_headers).json()
         pending = next(u for u in users if u["callsign"] == "W2FOUNDER")
@@ -117,7 +116,7 @@ class TestOrgBannerMessage:
 
         client.patch(f"/orgs/{org2_id}", json={
             "name": "Second Club", "banner_message": "Second club's own notice",
-        }, headers=admin_headers)
+        }, headers=auth(token2))
 
         first_org_id = client.get("/orgs/mine", headers=admin_headers).json()[0]["id"]
         all_orgs = client.get("/orgs", headers=admin_headers).json()

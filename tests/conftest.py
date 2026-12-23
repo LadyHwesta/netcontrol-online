@@ -100,6 +100,12 @@ import routers.helpers as helpers  # noqa: E402
 _UPLOADS_TEST_DIR = pathlib.Path(tempfile.mkdtemp(prefix="netcontrol_test_uploads_"))
 helpers.UPLOADS_DIR = _UPLOADS_TEST_DIR
 
+# bcrypt is slow on purpose; its cheapest setting is enough for made-up
+# passwords and makes the suite several times faster.
+import bcrypt  # noqa: E402
+_real_gensalt = bcrypt.gensalt
+bcrypt.gensalt = lambda rounds=4, prefix=b"2b": _real_gensalt(4, prefix)
+
 # Disable rate limiting so tests can call auth endpoints without hitting caps.
 limiter.enabled = False
 

@@ -95,10 +95,9 @@ class UserCreate(BaseModel):
     # org_website_url required) and this user becomes its admin, pending a
     # super admin's approval before they can log in; if it already exists,
     # this creates a pending membership an admin of that org must approve
-    # instead. Omitted entirely means "join-or-create the default org" —
-    # preserves the old single-tenant bootstrap (first-ever registration
-    # creates it and is immediately active; everyone after that requests to
-    # join it).
+    # instead. One of org_slug/org_name is required, with one exception: the
+    # instance's first-ever user, who becomes the system admin and doesn't
+    # need to belong to an organization.
     org_slug: Optional[str] = None
     org_name: Optional[str] = None
     org_website_url: Optional[str] = None
@@ -240,7 +239,9 @@ async def register(request: Request, data: UserCreate, db: AsyncSession = Depend
     # IN (is_active) now always needs a super admin's sign-off, since an org
     # founder approving themselves would be no approval at all — except the
     # instance's literal first-ever user, who has no one else to ask.
-    org, org_created = await _get_or_create_org(data.org_slug, data.org_name, data.org_website_url, db, block_invite_only=True)
+    org, org_created = None, False
+    if not is_first_user or data.org_slug or data.org_name:
+        org, org_created = await _get_or_create_org(data.org_slug, data.org_name, data.org_website_url, db, block_invite_only=True)
     membership_approved = is_first_user or org_created
     user_is_active = is_first_user
 
@@ -254,20 +255,21 @@ async def register(request: Request, data: UserCreate, db: AsyncSession = Depend
         email_verified=not needs_verification,
         verification_token=verification_token_hash,
         verification_sent_at=datetime.now(timezone.utc) if needs_verification else None,
-        current_org_id=org.id,
+        current_org_id=org.id if org else None,
     )
     db.add(user)
     await db.commit()
     await db.refresh(user)
 
-    db.add(OrganizationMembership(
-        org_id=org.id,
-        user_id=user.id,
-        role="admin" if org_created else "member",
-        approved=membership_approved,
-        requested_roles=",".join(data.requested_roles) if data.requested_roles else None,
-    ))
-    await db.commit()
+    if org:
+        db.add(OrganizationMembership(
+            org_id=org.id,
+            user_id=user.id,
+            role="admin" if org_created else "member",
+            approved=membership_approved,
+            requested_roles=",".join(data.requested_roles) if data.requested_roles else None,
+        ))
+        await db.commit()
 
     if needs_verification:
         verify_link = helpers._app_url(f"/auth/verify-email?token={verification_token}")
@@ -316,7 +318,7 @@ async def register(request: Request, data: UserCreate, db: AsyncSession = Depend
     <tr><td style="padding:6px 12px 6px 0;font-weight:bold">Email</td><td>{user.email}</td></tr>
     <tr><td style="padding:6px 12px 6px 0;font-weight:bold">Registered</td><td>{user.created_at.strftime('%Y-%m-%d %H:%M UTC')}</td></tr>
   </table>
-  <p style="margin-top:16px">Log in to the <strong>Admin</strong> panel to approve or reject this account.</p>
+  <p style="margin-top:16px">Log in and open the <strong>System</strong> page to approve or reject it.</p>
 </div>""",
                     body_text=(
                         f"New organization pending approval:\n"
@@ -325,7 +327,7 @@ async def register(request: Request, data: UserCreate, db: AsyncSession = Depend
                         f"  Callsign     : {user.callsign}\n"
                         f"  Name         : {user.name}\n"
                         f"  Email        : {user.email}\n\n"
-                        f"Log in to the Admin panel to approve or reject this account."
+                        f"Log in and open the System page to approve or reject it."
                     ),
                 )
         else:

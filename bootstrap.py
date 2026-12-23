@@ -87,7 +87,7 @@ async def ensure_default_admin(db: AsyncSession) -> Optional[User]:
         is_active=True,
         is_admin=True,
         email_verified=True,
-        current_org_id=None,   # platform-level account -- not tied to any one org
+        current_org_id=None,   # runs the site from /system; belongs to no organization
     )
     db.add(user)
     await db.commit()

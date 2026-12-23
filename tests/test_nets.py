@@ -165,18 +165,19 @@ class TestNetPermissions:
         resp = client.delete(f"/nets/{net['id']}", headers=user_headers)
         assert resp.status_code in (403, 404)
 
-    def test_admin_sees_all_nets(self, client, admin_headers, user_headers):
-        """Admin should see nets owned by other users."""
+    def test_admin_does_not_see_other_peoples_nets(self, client, admin_headers, user_headers):
+        """Running the site doesn't put everyone's nets in your own list."""
         # user creates a net
         user_net = client.post("/nets", json={
             "name": "User's Net", "is_ares": False,
         }, headers=user_headers)
         assert user_net.status_code == 201
 
-        # admin lists nets — should see user's net
         resp = client.get("/nets", headers=admin_headers)
         ids = [n["id"] for n in resp.json()]
-        assert user_net.json()["id"] in ids
+        assert user_net.json()["id"] not in ids
+        site_wide = client.get("/admin/nets", headers=admin_headers).json()
+        assert user_net.json()["id"] in [n["id"] for n in site_wide]
 
 
 class TestNetSharing:

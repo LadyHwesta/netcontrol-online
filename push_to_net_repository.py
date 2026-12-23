@@ -44,6 +44,7 @@ load_dotenv(os.path.join(_HERE, ".env"))
 if not os.getenv("DATABASE_URL"):
     sys.exit("DATABASE_URL not set in .env")
 
+import settings_store  # noqa: E402
 from database import SessionLocal  # noqa: E402
 from models import Net  # noqa: E402
 from net_repository import net_repository_configured, push_net  # noqa: E402
@@ -51,6 +52,7 @@ from net_repository import net_repository_configured, push_net  # noqa: E402
 
 async def run():
     async with SessionLocal() as db:
+        await settings_store.refresh(db)
         if not await net_repository_configured(db):
             sys.exit(
                 "NET_REPOSITORY_URL isn't set, and no API key is available (neither "

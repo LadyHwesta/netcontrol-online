@@ -57,6 +57,7 @@ load_dotenv(os.path.join(_HERE, ".env"))
 if not os.getenv("DATABASE_URL"):
     sys.exit("DATABASE_URL not set in .env")
 
+import settings_store  # noqa: E402
 from database import SessionLocal  # noqa: E402
 from models import Net, NetControlShift, NetControlSignup, NetSchedule, NetSession, PushSubscription, User  # noqa: E402
 
@@ -329,6 +330,7 @@ async def send_due_reminders(db, now_utc: datetime = None) -> int:
 
 async def main():
     async with SessionLocal() as db:
+        await settings_store.refresh(db)   # email and push settings saved on the System page
         sent = await send_due_reminders(db)
         log(f"Done — {sent} reminder(s) sent")
 

@@ -125,7 +125,7 @@ class TestAdminCreateUser:
 
     def test_assign_to_existing_org_by_id(self, client, smtp_configured, sent_emails, app_base_url):
         super_token = _bootstrap_super_admin(client)
-        org_id, _ = _create_org(client, super_token, "W1A", "orga", "Org A")
+        org_id, org_token = _create_org(client, super_token, "W1A", "orga", "Org A")
         sent_emails.clear()
         resp = client.post("/admin/users", headers=auth(super_token), json={
             "callsign": "w1new", "name": "New Op", "email": "new@example.com",
@@ -137,7 +137,7 @@ class TestAdminCreateUser:
         assert data["org_name"] == "Org A"
         assert data["is_active"] is True
 
-        members = client.get(f"/orgs/{org_id}/members", headers=auth(super_token)).json()
+        members = client.get(f"/orgs/{org_id}/members", headers=auth(org_token)).json()
         member = next(m for m in members if m["callsign"] == "W1NEW")
         assert member["approved"] is True
         assert member["role"] == "admin"
@@ -171,10 +171,10 @@ class TestAdminCreateUser:
         orgs = client.get("/orgs").json()
         org = next(o for o in orgs if o["name"] == "Brand New Club")
         assert org["website_url"] == "https://brandnew.example.org"
-        members = client.get(f"/orgs/{org['id']}/members", headers=auth(super_token)).json()
-        founder = next(m for m in members if m["callsign"] == "W1FOUNDER")
-        assert founder["approved"] is True
-        assert founder["role"] == "admin"
+        listed = client.get("/admin/organizations", headers=auth(super_token)).json()
+        assert next(o for o in listed if o["id"] == org["id"])["needs_admin"] is False
+        members = client.get(f"/admin/organizations/{org['id']}/members", headers=auth(super_token)).json()
+        assert [m["callsign"] for m in members] == ["W1FOUNDER"]
 
     def test_new_org_without_website_rejected(self, client, smtp_configured, sent_emails, app_base_url):
         super_token = _bootstrap_super_admin(client)
@@ -441,7 +441,7 @@ class TestReassignNet:
         # Owner (W1A) is not a member of Org B
         assert move.json()["owner_not_member"] is True
 
-        nets = client.get("/nets", headers=auth(super_token)).json()
+        nets = client.get("/admin/nets", headers=auth(super_token)).json()
         moved = next(n for n in nets if n["id"] == net["id"])
         assert moved["org_id"] == org_b_id
 
@@ -495,11 +495,10 @@ class TestUsersPickerNetScoping:
 
         net = client.post("/nets", headers=auth(admin_a_token), json={"name": "Test Net"}).json()
         client.patch(f"/admin/nets/{net['id']}/org", headers=auth(super_token), json={"org_id": org_b_id})
+        w2_id = client.get("/auth/me", headers=auth(admin_b_token)).json()["id"]
+        client.patch(f"/nets/{net['id']}/owner", headers=auth(super_token), json={"owner_id": w2_id})
 
-        # Super admin's own current_org_id is still whatever it was at
-        # bootstrap (the default org) -- nothing to do with Org B -- yet the
-        # picker for this specific net must reflect Org B's membership.
-        resp = client.get(f"/users?net_id={net['id']}", headers=auth(super_token))
+        resp = client.get(f"/users?net_id={net['id']}", headers=auth(admin_b_token))
         assert resp.status_code == 200, resp.text
         callsigns = {u["callsign"] for u in resp.json()}
         assert "W3C" in callsigns

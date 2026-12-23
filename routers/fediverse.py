@@ -38,11 +38,8 @@ router = APIRouter()
 
 
 async def require_fediverse_access(org_id: int, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> User:
-    """Org admin, an approved member holding fediverse_operator in this
-    org, or a super admin (User.is_admin bypasses org scoping everywhere,
-    same as require_org_admin)."""
-    if current_user.is_admin:
-        return current_user
+    """Org admin, or an approved member holding fediverse_operator in this
+    org."""
     membership = (await db.execute(select(OrganizationMembership).filter(
         OrganizationMembership.org_id == org_id,
         OrganizationMembership.user_id == current_user.id,

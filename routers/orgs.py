@@ -2,6 +2,7 @@
 Organizations (issue #1 — multi-tenancy) + Branding.
 """
 
+import html
 import pathlib
 import re
 from datetime import datetime, timezone
@@ -18,7 +19,7 @@ from database import get_db
 from models import ActivityPubFollower, Checkin, EnabledLanguage, Incident, Net, NetSession, Organization, OrganizationMembership, OrganizationMembershipRole, OrgEnabledLanguage, SystemSetting, User
 from routers import helpers
 from routers.deps import get_current_user
-from routers.helpers import ORG_EXTRA_ROLES, SELF_REQUESTABLE_ROLES, _get_or_create_org, _grant_default_net_control_op, _net_to_out, _org_logo_file, _org_role_set
+from routers.helpers import ORG_EXTRA_ROLES, SELF_REQUESTABLE_ROLES, _get_or_create_org, _grant_default_net_control_op, _net_to_out, _org_logo_file, _org_role_set, _settle_current_org
 from routers.schemas import AdminUserOut, NetOut, OrganizationOut, UserOut
 from routers.translation import _translation_configured, run_enable_language_job
 
@@ -71,11 +72,9 @@ class MyOrgOut(OrganizationOut):
 
 
 async def require_org_admin(org_id: int, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> User:
-    """Org-scoped equivalent of require_admin — an approved admin of THIS org,
-    or a super admin (User.is_admin bypasses org scoping everywhere, including
-    here)."""
-    if current_user.is_admin:
-        return current_user
+    """An approved admin of THIS org. A system admin (User.is_admin) isn't one
+    automatically: they manage organizations from the outside, through the
+    /admin/* endpoints, and need their own membership to work inside one."""
     membership = (await db.execute(select(OrganizationMembership).filter(
         OrganizationMembership.org_id == org_id,
         OrganizationMembership.user_id == current_user.id,
@@ -123,19 +122,8 @@ async def list_orgs(registration_open: Optional[bool] = None, db: AsyncSession =
 async def list_my_orgs(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """The current user's own approved organizations, with their role in each
     — powers the org switcher and the org-admin panel visibility check.
-
-    Super admin redefinition (issue follow-up): a super admin gets EVERY
-    organization on the instance here, not just ones they happen to hold a
-    real membership in — is_admin already grants admin-equivalent access to
-    any org via require_org_admin's bypass (routers/orgs.py), so `role` is
-    synthesized as "admin" rather than lied about; this was the one place
-    that access wasn't actually reachable, since every org-detail view
-    (Organization tab, per-org Fediverse/Languages) is driven off whatever
-    /orgs/mine returns into the switcher."""
-    if current_user.is_admin:
-        orgs = (await db.execute(select(Organization).order_by(Organization.name))).scalars().all()
-        return [_org_to_out(org, cls=MyOrgOut, role="admin", roles=["admin"]) for org in orgs]
-
+    Real memberships only, for a system admin too; every organization on the
+    site is GET /admin/organizations."""
     rows = (await db.execute(
         select(Organization, OrganizationMembership)
         .join(OrganizationMembership, OrganizationMembership.org_id == Organization.id)
@@ -501,8 +489,8 @@ async def join_org(data: OrgJoinRequest, current_user: User = Depends(get_curren
     not touch is_active — the caller is already active via an existing org.
     Unlike registration, a newly founded org here is ALWAYS pending (never
     self-approved) — the caller being active elsewhere doesn't make them a
-    trustworthy org founder; a super admin still needs to sign off via the
-    existing /admin/users/{id}/approve (issue #1 follow-up)."""
+    trustworthy org founder; a system admin still needs to sign off, from
+    the System page's Organizations tab (issue #1 follow-up)."""
     org, org_created = await _get_or_create_org(data.org_slug, data.org_name, data.org_website_url, db, block_invite_only=True)
     existing = (await db.execute(select(OrganizationMembership).filter(
         OrganizationMembership.org_id == org.id, OrganizationMembership.user_id == current_user.id,
@@ -517,7 +505,39 @@ async def join_org(data: OrgJoinRequest, current_user: User = Depends(get_curren
         requested_roles=",".join(data.requested_roles) if data.requested_roles else None,
     ))
     await db.commit()
-    return org
+
+    # Tell whoever can approve it, the same people registration tells.
+    if org_created:
+        approvers = select(User).filter(User.is_admin == True)
+        where = "Log in and open the System page to approve or reject it."
+        what = f"{current_user.name} ({current_user.callsign}) has asked to create a new organization, {org.name} ({org.website_url})."
+    else:
+        approvers = select(User).join(OrganizationMembership, OrganizationMembership.user_id == User.id).filter(
+            OrganizationMembership.org_id == org.id, OrganizationMembership.role == "admin", OrganizationMembership.approved == True,
+        )
+        where = "Log in and open the Admin page to approve or reject it."
+        what = f"{current_user.name} ({current_user.callsign}) has asked to join {org.name}."
+    approvers = (await db.execute(approvers.filter(User.notify_new_registrations == True, User.is_active == True))).scalars().all()
+    if approvers:
+        helpers.send_email(
+            to=[a.email for a in approvers],
+            subject=f"[NetControl Online] {'New Organization Pending Approval' if org_created else 'Request to Join'}: {org.name}",
+            body_html=f"<p>{html.escape(what)}</p><p>{where}</p>",
+            body_text=f"{what}\n\n{where}",
+        )
+    return _org_to_out(org)
+
+
+@router.get("/orgs/requests", response_model=list[OrganizationOut])
+async def list_my_org_requests(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Organizations the caller has asked to join or create and is still
+    waiting to hear about."""
+    orgs = (await db.execute(
+        select(Organization).join(OrganizationMembership, OrganizationMembership.org_id == Organization.id)
+        .filter(OrganizationMembership.user_id == current_user.id, OrganizationMembership.approved == False)
+        .order_by(Organization.name)
+    )).scalars().all()
+    return [_org_to_out(o) for o in orgs]
 
 
 class CurrentOrgUpdate(BaseModel):
@@ -528,19 +548,14 @@ class CurrentOrgUpdate(BaseModel):
 async def switch_current_org(data: CurrentOrgUpdate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """Switch which org the user is "working as" — every net/session/checkin
     endpoint scopes to current_org_id from here on. Restricted to orgs the user
-    has an APPROVED membership in (super admins may switch to any org, since
-    they already see everything regardless)."""
-    if not current_user.is_admin:
-        membership = (await db.execute(select(OrganizationMembership).filter(
-            OrganizationMembership.org_id == data.org_id,
-            OrganizationMembership.user_id == current_user.id,
-            OrganizationMembership.approved == True,
-        ))).scalar_one_or_none()
-        if not membership:
-            raise HTTPException(403, "Not an approved member of that organization")
-    else:
-        if not (await db.execute(select(Organization).filter(Organization.id == data.org_id))).scalar_one_or_none():
-            raise HTTPException(404, "Organization not found")
+    has an APPROVED membership in."""
+    membership = (await db.execute(select(OrganizationMembership).filter(
+        OrganizationMembership.org_id == data.org_id,
+        OrganizationMembership.user_id == current_user.id,
+        OrganizationMembership.approved == True,
+    ))).scalar_one_or_none()
+    if not membership:
+        raise HTTPException(403, "Not an approved member of that organization")
     current_user.current_org_id = data.org_id
     await db.commit()
     await db.refresh(current_user)
@@ -642,6 +657,9 @@ async def approve_org_member(org_id: int, user_id: int, data: OrgMemberApprove =
         user.is_active = True
         user.email_verified = True
         user.verification_token = None
+    if user:
+        await db.flush()
+        await _settle_current_org(user, org_id, db)
     await db.commit()
 
     if user:
@@ -678,6 +696,9 @@ async def reject_org_member(org_id: int, user_id: int, admin: User = Depends(req
         raise HTTPException(404, "Membership not found")
     if membership.approved:
         raise HTTPException(400, "Cannot reject an already-approved membership — remove them from the org instead")
+    user = (await db.execute(select(User).filter(User.id == user_id))).scalar_one_or_none()
+    if user and user.current_org_id == org_id:
+        user.current_org_id = None   # set at registration, before they were approved
     await db.delete(membership)
     await db.commit()
 
@@ -872,13 +893,12 @@ async def get_stats(current_user: User = Depends(get_current_user), db: AsyncSes
 
     # Pending account approvals (issue follow-up) -- org-scoped, only
     # meaningful (and only computed) for someone who can actually act on
-    # them: an org admin of their current org, or a super admin. null for
+    # them: an org admin of their current org. null for
     # everyone else so the sidebar panel below knows to hide it outright
     # rather than show a permanently-zero count.
     pending_members = None
     if current_user.current_org_id is not None:
-        is_org_admin = current_user.is_admin or "admin" in await _org_role_set(current_user.current_org_id, current_user.id, db)
-        if is_org_admin:
+        if "admin" in await _org_role_set(current_user.current_org_id, current_user.id, db):
             pending_members = (await db.execute(
                 select(func.count(OrganizationMembership.id)).filter(
                     OrganizationMembership.org_id == current_user.current_org_id,

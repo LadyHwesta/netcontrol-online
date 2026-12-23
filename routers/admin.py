@@ -2,13 +2,14 @@
 Admin routes + Net Repository self-service API key requests.
 """
 
+import html
 import os
 from datetime import datetime
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import net_repository
@@ -16,7 +17,7 @@ from database import engine, get_db
 from models import EnabledLanguage, Net, Organization, OrganizationMembership, OrganizationMembershipRole, OrgEnabledLanguage, User
 from routers import helpers
 from routers.deps import get_current_user
-from routers.helpers import _create_invited_user, _delete_orphaned_orgs, _get_or_create_org, _grant_default_net_control_op
+from routers.helpers import _create_invited_user, _delete_orphaned_orgs, _get_or_create_org, _grant_default_net_control_op, _settle_current_org
 from routers.schemas import AdminUserOut, UserOut
 
 router = APIRouter()
@@ -69,6 +70,15 @@ class AdminOrgOut(BaseModel):
     pending_count: int = 0
     net_count: int = 0
     activitypub_enabled: bool = False
+    website_url: Optional[str] = None
+    # True while nobody can run it: no approved admin with an active account.
+    # That's a new organization waiting for the system admin's approval, or
+    # one whose last admin is gone. `founder_*` is who to approve, if anyone.
+    needs_admin: bool = False
+    founder_id: Optional[int] = None
+    founder_callsign: Optional[str] = None
+    founder_name: Optional[str] = None
+    founder_email: Optional[str] = None
 
 
 @router.get("/admin/organizations", response_model=list[AdminOrgOut])
@@ -88,15 +98,151 @@ async def admin_list_organizations(admin: User = Depends(require_admin), db: Asy
     )).all())
     net_counts = dict((await db.execute(select(Net.org_id, func.count()).group_by(Net.org_id))).all())
 
+    admins = (await db.execute(
+        select(OrganizationMembership, User).join(User, User.id == OrganizationMembership.user_id)
+        .filter(OrganizationMembership.role == "admin").order_by(OrganizationMembership.id)
+    )).all()
+    running = {m.org_id for m, u in admins if m.approved and u.is_active}
+    founders = {}
+    for m, u in admins:
+        if m.org_id not in running:
+            founders.setdefault(m.org_id, u)
+
+    def founder_fields(org_id):
+        u = founders.get(org_id)
+        return dict(founder_id=u.id, founder_callsign=u.callsign, founder_name=u.name, founder_email=u.email) if u else {}
+
     orgs = (await db.execute(select(Organization).order_by(Organization.name))).scalars().all()
     return [
         AdminOrgOut(
+            website_url=o.website_url, needs_admin=o.id not in running, **founder_fields(o.id),
             id=o.id, name=o.name, slug=o.slug, registration_open=o.registration_open, created_at=o.created_at,
             member_count=member_counts.get(o.id, 0), pending_count=pending_counts.get(o.id, 0),
             net_count=net_counts.get(o.id, 0), activitypub_enabled=o.activitypub_enabled,
         )
         for o in orgs
     ]
+
+
+async def _org_or_404(org_id: int, db: AsyncSession) -> Organization:
+    org = (await db.execute(select(Organization).filter(Organization.id == org_id))).scalar_one_or_none()
+    if not org:
+        raise HTTPException(404, "Organization not found")
+    return org
+
+
+@router.patch("/admin/organizations/{org_id}/approve", status_code=204)
+async def admin_approve_organization(org_id: int, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    """Approve a new organization by approving whoever asked for it. Covers
+    both ways of founding one: at registration (account still inactive) and
+    from an existing account (membership still pending). Only this
+    organization's membership is touched, not requests to join others."""
+    org = await _org_or_404(org_id, db)
+    row = (await db.execute(
+        select(OrganizationMembership, User).join(User, User.id == OrganizationMembership.user_id)
+        .filter(OrganizationMembership.org_id == org.id, OrganizationMembership.role == "admin")
+        .order_by(OrganizationMembership.id).limit(1)
+    )).first()
+    if not row:
+        raise HTTPException(400, "Nobody has asked to run this organization. Add an admin to it from the People tab.")
+    membership, user = row
+    membership.approved = True
+    if not user.is_active:
+        user.is_active = True
+        user.email_verified = True
+        user.verification_token = None
+    await db.flush()
+    await _settle_current_org(user, org.id, db)
+    await db.commit()
+    link = helpers._app_url("/")
+    helpers.send_email(
+        to=[user.email],
+        subject=f"[NetControl Online] {org.name} Has Been Approved",
+        body_html=(
+            f"<p>Hello {html.escape(user.name)} ({html.escape(user.callsign)}),</p>"
+            f"<p>Your organization, <strong>{html.escape(org.name)}</strong>, has been approved and you're its admin.</p>"
+            + (f'<p><a href="{link}">Log in</a></p>' if link else "")
+        ),
+        body_text=(
+            f"Hello {user.name} ({user.callsign}),\n\n"
+            f"Your organization, {org.name}, has been approved and you're its admin.\n"
+            + (f"\nLog in: {link}\n" if link else "")
+        ),
+    )
+
+
+class OrgDeleteResult(BaseModel):
+    left_without_org: list[str] = []   # callsigns that no longer belong to any organization
+
+
+@router.delete("/admin/organizations/{org_id}", response_model=OrgDeleteResult)
+async def admin_delete_organization(org_id: int, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    """Delete an organization that has no nets. Nobody's account is deleted:
+    members switch to another organization they belong to, and anyone left
+    without one is asked to join or create one when they next sign in.
+    Refuses while there are nets, so check-in history can't go with it by
+    accident; move or delete those first."""
+    org = await _org_or_404(org_id, db)
+    nets = (await db.execute(select(func.count(Net.id)).filter(Net.org_id == org.id))).scalar()
+    if nets:
+        raise HTTPException(409, f"This organization still has {nets} net{'s' if nets != 1 else ''}. Move or delete {'them' if nets != 1 else 'it'} first.")
+
+    memberships = (await db.execute(select(OrganizationMembership).filter(OrganizationMembership.org_id == org.id))).scalars().all()
+    member_ids = [m.user_id for m in memberships]
+    affected = (await db.execute(
+        select(User).filter(or_(User.current_org_id == org.id, User.id.in_(member_ids))).order_by(User.callsign)
+    )).scalars().all()
+    left = []
+    for user in affected:
+        others = (await db.execute(
+            select(OrganizationMembership).filter(OrganizationMembership.user_id == user.id, OrganizationMembership.org_id != org.id)
+            .order_by(OrganizationMembership.approved.desc(), OrganizationMembership.id)
+        )).scalars().all()
+        if user.current_org_id == org.id:
+            user.current_org_id = others[0].org_id if others and others[0].approved else None
+        if not others and not user.is_admin:
+            left.append(user.callsign)
+    # Explicit, since SQLite doesn't enforce ON DELETE for these (see
+    # admin_reassign_user_org below). The rest cascades in PostgreSQL.
+    await db.execute(delete(OrganizationMembershipRole).where(OrganizationMembershipRole.membership_id.in_([m.id for m in memberships])))
+    await db.execute(delete(OrganizationMembership).where(OrganizationMembership.org_id == org.id))
+    await db.execute(delete(OrgEnabledLanguage).where(OrgEnabledLanguage.org_id == org.id))
+    await db.flush()
+    await _delete_orphaned_orgs({org.id}, db)   # also removes its logo file
+    await db.commit()
+    return OrgDeleteResult(left_without_org=left)
+
+
+class AdminOrgMemberOut(BaseModel):
+    user_id: int
+    callsign: str
+    name: str
+
+
+@router.get("/admin/organizations/{org_id}/members", response_model=list[AdminOrgMemberOut])
+async def admin_list_organization_members(org_id: int, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    """Who could take over one of this organization's nets."""
+    await _org_or_404(org_id, db)
+    users = (await db.execute(
+        select(User).join(OrganizationMembership, OrganizationMembership.user_id == User.id)
+        .filter(OrganizationMembership.org_id == org_id, OrganizationMembership.approved == True).order_by(User.callsign)
+    )).scalars().all()
+    return [AdminOrgMemberOut(user_id=u.id, callsign=u.callsign, name=u.name) for u in users]
+
+
+class AdminNetOut(BaseModel):
+    id: int
+    name: str
+    org_id: Optional[int] = None
+    owner_callsign: Optional[str] = None
+
+
+@router.get("/admin/nets", response_model=list[AdminNetOut])
+async def admin_list_nets(admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    """Every net's name, organization and owner, for moving nets around.
+    Deliberately nothing from inside a net."""
+    rows = (await db.execute(select(Net, User.callsign).outerjoin(User, User.id == Net.owner_id).order_by(Net.name))).all()
+    return [AdminNetOut(id=n.id, name=n.name, org_id=n.org_id, owner_callsign=c) for n, c in rows]
 
 
 class AdminUserCreate(BaseModel):
@@ -188,6 +334,9 @@ async def admin_approve_user(user_id: int, admin: User = Depends(require_admin),
         membership.approved = True
         if membership.role != "admin":
             await _grant_default_net_control_op(membership.id, db)
+    if pending:
+        await db.flush()
+        await _settle_current_org(user, pending[0].org_id, db)
     await db.commit()
     await db.refresh(user)
 
@@ -435,13 +584,22 @@ async def admin_add_user_to_org(user_id: int, data: OrgAddMembership, admin: Use
     membership = (await db.execute(select(OrganizationMembership).filter(
         OrganizationMembership.org_id == org.id, OrganizationMembership.user_id == user.id,
     ))).scalar_one_or_none()
-    if membership and membership.approved:
+    # Already in: the only change is making a member an admin, which is how an
+    # organization whose last admin has gone gets a new one. Never the other
+    # way round, so picking the default role can't quietly demote someone.
+    if membership and membership.approved and not (data.role == "admin" and membership.role != "admin"):
         raise HTTPException(400, "User is already a member of this organization")
     if membership:
         membership.role = data.role
         membership.approved = True
     else:
-        db.add(OrganizationMembership(org_id=org.id, user_id=user.id, role=data.role, approved=True))
+        membership = OrganizationMembership(org_id=org.id, user_id=user.id, role=data.role, approved=True)
+        db.add(membership)
+        await db.flush()
+    if data.role != "admin":
+        await _grant_default_net_control_op(membership.id, db)   # same default as every other approval
+    await db.flush()
+    await _settle_current_org(user, org.id, db)
     user.is_active = True
     await db.commit()
 
@@ -465,10 +623,7 @@ async def admin_reassign_net_org(net_id: int, data: OrgReassignNet, admin: User 
     not touch ownership or sharing — if the net's owner isn't a member of
     the target org, owner_not_member comes back True so the admin panel can
     flag it (the owner will need to be added to the target org, or ownership
-    transferred, before they can manage it themselves again); super admins
-    can always reach it regardless."""
-    from models import Net
-
+    transferred, before they can manage it themselves again)."""
     net = (await db.execute(select(Net).filter(Net.id == net_id))).scalar_one_or_none()
     if not net:
         raise HTTPException(404, "Net not found")
