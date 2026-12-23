@@ -38,7 +38,8 @@ def _sign_up(client, net, day, role="net_control", subject=PAT):
 
 def test_wrong_key_or_club(client, club, pat):
     for slug, headers in (("the-club", {}), ("the-club", {"Authorization": "Bearer nope"}), ("no-club", KEY)):
-        for path, body in (("slots", {}), ("signups", {"schedule_id": 1, "date": "2030-01-01", "role": "net_control"}), ("signups/cancel", {"signup_id": 1})):
+        for path, body in (("slots", {}), ("signups", {"schedule_id": 1, "date": "2030-01-01", "role": "net_control"}), ("signups/cancel", {"signup_id": 1}),
+                           ("reports", {}), ("reports/details", {"ids": [1]})):
             assert client.post(f"/club/{slug}/{path}", json={"subject": PAT, **body}, headers=headers).status_code == 401
 
 
@@ -110,3 +111,66 @@ def test_only_connected_active_members(client, club, pat, net, admin_headers):
     client.patch(f"/admin/users/{me}/deactivate", headers=admin_headers)
     assert _slots(client)["connected"] is False
     assert _sign_up(client, net, day).status_code == 403
+
+
+def _reports(client, ids=None):
+    body = {} if ids is None else {"ids": ids}
+    resp = client.post("/club/the-club/reports" + ("" if ids is None else "/details"), json=body, headers=KEY)
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def _run(client, headers, net_id, *callsigns, end=True, **kw):
+    s = client.post(f"/nets/{net_id}/sessions", json=kw, headers=headers).json()
+    for callsign in callsigns:
+        resp = client.post(f"/sessions/{s['id']}/checkins", json={"callsign": callsign, "name": "Ann", "comments": "mobile", "has_traffic": callsign == "W7PAT"}, headers=headers)
+        assert resp.status_code == 201, resp.text
+    if end:
+        assert client.patch(f"/sessions/{s['id']}/end", headers=headers).status_code == 200
+    return s["id"]
+
+
+def test_report_once_ended(client, club, net):
+    _share(client, club, net, can_edit_all=False)
+    sid = _run(client, club[1], net[0], "W7PAT", "K7ABC", end=False, name="Holiday edition")
+    assert _reports(client) == [] and _reports(client, [sid]) == []
+    client.patch(f"/sessions/{sid}/end", headers=club[1])
+    assert [r["id"] for r in _reports(client)] == [sid]
+    report, = _reports(client, [sid])
+    assert (report["net"], report["title"], report["is_activation"]) == ("Weekly", "Holiday edition", False)
+    assert report["ncs_callsign"] and report["ended_at"]
+    assert [(c["callsign"], c["name"], c["comments"], c["has_traffic"], c["is_first"]) for c in report["checkins"]] == [
+        ("W7PAT", "Ann", "mobile", True, True), ("K7ABC", "Ann", "mobile", False, True)]
+
+
+def test_report_only_for_nets_shared_with_everyone_here(client, club, pat, net, admin_headers):
+    sid = _run(client, club[1], net[0], "W7PAT")
+    assert _reports(client) == [] and _reports(client, [sid]) == []
+    _share(client, club, net)
+    assert len(_reports(client)) == 1
+    other = client.post("/nets", json={"name": "Elsewhere", "is_ares": False}, headers=admin_headers).json()["id"]
+    client.put(f"/nets/{other}/shares", json={"share_with_all": True, "can_edit_all": True, "user_ids": []}, headers=admin_headers)
+    theirs = _run(client, admin_headers, other, "W1AW")
+    assert [r["id"] for r in _reports(client)] == [sid] and _reports(client, [theirs]) == []
+
+
+def test_report_of_a_net_logged_afterwards(client, club, net):
+    _share(client, club, net)
+    sid = _run(client, club[1], net[0], "W7PAT", end=False, is_offline=True, occurred_at="2026-12-01T03:30:00Z")
+    assert _reports(client) == []
+    client.patch(f"/sessions/{sid}/end", headers=club[1])
+    report, = _reports(client, [sid])
+    assert report["ended_at"] is None and len(report["checkins"]) == 1
+
+
+def test_activation_report_leaves_out_what_was_said(client, club):
+    ares = client.post("/nets", json={"name": "ARES", "is_ares": True}, headers=club[1]).json()["id"]
+    _share(client, club, (ares,))
+    sid = _run(client, club[1], ares, "W7PAT", is_activation=True)
+    report, = _reports(client, [sid])
+    assert report["is_activation"] and "W7PAT" in [c["callsign"] for c in report["checkins"]]
+    assert not any(c["comments"] for c in report["checkins"])
+
+
+def test_report_request_size_is_limited(client, club):
+    assert client.post("/club/the-club/reports/details", json={"ids": list(range(51))}, headers=KEY).status_code == 422

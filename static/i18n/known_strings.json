@@ -53,6 +53,7 @@
   "Save Hashtags",
   "CLUB SIGN-IN (ODOO)",
   "If your club runs on Odoo, members can sign in here with the account they have there. Portal accounts are enough. Your Odoo needs the NetControl app for clubs; the connection key is in its Settings, under Amateur Radio Club.",
+  "Once connected, the club's Odoo staff can also read reports of finished nets, with their check-ins. That covers only nets shared with everyone in this organization, and leaves out notes and comments from activations.",
   "Your Odoo's address",
   "Connection key",
   "Let current members in without approval",

@@ -1,37 +1,44 @@
 """
 What an organization's own Odoo may ask NetControl (its club_netcontrol app):
-which net dates are open, and signing its members up or off. NetControl keeps
-the only list, so the two can't disagree.
+which net dates are open, signing its members up or off, and reports of nets
+that have ended. NetControl keeps the only sign-up list, so the two can't
+disagree. Odoo does keep a copy of the reports, to count people's check-ins.
 
 Called server to server with the organization's connection key. Odoo names the
 member by the same `subject` as in club_login.py, so it can only act for
 people whose club account is connected, and only within this organization. The
 member can do here exactly what they could do in NetControl itself.
+
+Reports aren't for one member but for the club's officers, so they only cover
+nets shared with the whole organization: nobody, not even its admins, sees the
+others here without being given access.
 """
 
 import logging
 import secrets
-from datetime import date
+from datetime import date, datetime
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import settings_store
 from database import get_db
 from models import (
-    ClubLogin, Net, NetControlSignup, NetSchedule, NetShare, NetShareRole, Organization, OrganizationMembership,
-    OrganizationOdoo, User,
+    Checkin, ClubLogin, Net, NetControlSignup, NetSchedule, NetSession, NetShare, NetShareRole, Organization,
+    OrganizationMembership, OrganizationOdoo, User,
 )
 from routers.deps import limiter
-from routers.schedules import SignupCreate, _add_signup, _next_occurrences
+from routers.helpers import _preferred_names_for_net
+from routers.schedules import SignupCreate, _add_signup, _duty_labels_for_session, _next_occurrences
 
 router = APIRouter()
 log = logging.getLogger("ham_net_tracker.club_api")
 
 WEEKS = 8
+REPORTS_AT_ONCE = 50
 
 
 async def require_club(slug: str, request: Request, db: AsyncSession = Depends(get_db)) -> int:
@@ -196,3 +203,91 @@ async def club_cancel(request: Request, data: CancelRequest, org_id: int = Depen
     if signup:
         await db.delete(signup)
         await db.commit()
+
+
+def _finished_sessions(org_id: int, *what):
+    """Ended, and for a net logged afterwards, closed: until then its
+    check-ins are still being typed in."""
+    shared = select(NetShare.net_id).filter(NetShare.user_id == None)
+    return (select(*what).select_from(NetSession).join(Net, Net.id == NetSession.net_id)
+            .filter(Net.org_id == org_id, Net.id.in_(shared), NetSession.ended_at.isnot(None),
+                    (NetSession.is_offline == False) | (NetSession.is_offline_locked == True))
+            .order_by(NetSession.id))
+
+
+class FinishedOut(BaseModel):
+    id: int
+    started_at: datetime
+
+
+@router.post("/club/{slug}/reports", response_model=list[FinishedOut])
+@limiter.limit("60/minute")
+async def club_reports(request: Request, org_id: int = Depends(require_club), db: AsyncSession = Depends(get_db)):
+    """Every finished session there's a report for. Odoo compares this with
+    what it has, then asks for the ones it needs."""
+    rows = (await db.execute(_finished_sessions(org_id, NetSession.id, NetSession.started_at))).all()
+    return [FinishedOut(id=r.id, started_at=r.started_at) for r in rows]
+
+
+class ReportCheckinOut(BaseModel):
+    id: int
+    callsign: str
+    name: Optional[str] = None
+    checked_in_at: datetime
+    signal_report: Optional[str] = None
+    comments: Optional[str] = None
+    has_traffic: bool
+    is_first: bool
+
+
+class ReportOut(BaseModel):
+    id: int
+    net_id: int
+    net: str
+    net_type: str
+    frequency: Optional[str] = None
+    title: Optional[str] = None
+    notes: Optional[str] = None
+    started_at: datetime
+    ended_at: Optional[datetime] = None     # None: logged afterwards, so not known
+    is_activation: bool
+    ncs_callsign: Optional[str] = None
+    ncs_name: Optional[str] = None
+    broadcaster_callsign: Optional[str] = None
+    broadcaster_name: Optional[str] = None
+    broadcast_label: Optional[str] = None
+    checkins: list[ReportCheckinOut]
+
+
+class ReportsRequest(BaseModel):
+    ids: list[int] = Field(max_length=REPORTS_AT_ONCE)
+
+
+@router.post("/club/{slug}/reports/details", response_model=list[ReportOut])
+@limiter.limit("120/minute")
+async def club_report_details(request: Request, data: ReportsRequest, org_id: int = Depends(require_club), db: AsyncSession = Depends(get_db)):
+    """The reports themselves. An activation's comments and notes stay here,
+    with its zones, positions and traffic: they can be about people in trouble."""
+    rows = (await db.execute(_finished_sessions(org_id, NetSession, Net).filter(NetSession.id.in_(data.ids)))).all()
+    checkins: dict[int, list[Checkin]] = {}
+    for c in (await db.execute(
+        select(Checkin).filter(Checkin.session_id.in_([s.id for s, _ in rows])).order_by(Checkin.checked_in_at, Checkin.id)
+    )).scalars().all():
+        checkins.setdefault(c.session_id, []).append(c)
+    names = {net_id: await _preferred_names_for_net(net_id, db) for net_id in {net.id for _, net in rows}}
+    out = []
+    for session, net in rows:
+        duty = await _duty_labels_for_session(net, session, db)
+        private = session.is_activation
+        out.append(ReportOut(
+            id=session.id, net_id=net.id, net=net.name, net_type=net.net_type, frequency=net.frequency,
+            title=session.name, notes=None if private else session.notes,
+            started_at=session.started_at, ended_at=None if session.is_offline else session.ended_at, is_activation=session.is_activation,
+            **{k: duty[k] for k in ("ncs_callsign", "ncs_name", "broadcaster_callsign", "broadcaster_name", "broadcast_label")},
+            checkins=[ReportCheckinOut(
+                id=c.id, callsign=c.callsign, name=names[net.id].get(c.callsign, c.name), checked_in_at=c.checked_in_at,
+                signal_report=c.signal_report, comments=None if private else c.comments,
+                has_traffic=c.has_traffic, is_first=c.is_first_checkin,
+            ) for c in checkins.get(session.id, [])],
+        ))
+    return out
