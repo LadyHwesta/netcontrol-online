@@ -35,7 +35,7 @@ from routers.helpers import STATIC_DIR, UPLOADS_DIR, _get_setting, _public_base_
 
 from routers import (
     activitypub, admin, aprs, assignments, auth, callsign_lookup, checkins, club_api, club_login, dapnet, digital_voice, evac_zones,
-    expected_stations, fediverse, history, incident_feed, incidents, maintenance, nets, orgs, public, push, schedules,
+    expected_stations, fediverse, history, incident_feed, incidents, maintenance, nets, orgs, paper, public, push, schedules,
     sessions, support, tactical, traffic, translation, system_settings,
 )
 
@@ -88,7 +88,7 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="NetControl Online", version="2.63.0", lifespan=lifespan)
+app = FastAPI(title="NetControl Online", version="2.64.0", lifespan=lifespan)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -117,6 +117,7 @@ app.include_router(checkins.router)
 app.include_router(tactical.router)
 app.include_router(evac_zones.router)
 app.include_router(expected_stations.router)
+app.include_router(paper.router)
 app.include_router(dapnet.router)
 app.include_router(traffic.router)
 app.include_router(history.router)

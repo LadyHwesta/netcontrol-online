@@ -861,7 +861,7 @@
       font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px;
       color: var(--lc-orange);
       opacity: 0; transition: opacity .25s; pointer-events: none;
-      max-width: 300px;
+      max-width: 300px; z-index: 1200;   /* above every dialog */
     }
     #toast.show { opacity: 1; }
     #toast.error { border-color: var(--lc-red); color: var(--lc-red); }

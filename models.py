@@ -869,6 +869,19 @@ class NetShareRole(Base):
         return f"<NetShareRole share={self.net_share_id} role={self.role}>"
 
 
+class PaperRoster(Base):
+    """A roster printed for a net (routers/paper.py): who was on which line, so
+    a scan of the paper can be matched up again. Nothing scanned is kept."""
+    __tablename__ = "paper_rosters"
+
+    id = Column(Integer, primary_key=True, index=True)
+    net_id = Column(Integer, ForeignKey("nets.id", ondelete="CASCADE"), nullable=False, index=True)
+    code = Column(String(20), unique=True, nullable=False, index=True)   # printed on every page
+    stations = Column(JSON, nullable=False)      # [{"callsign", "name"}] in printed order
+    blank_rows = Column(Integer, nullable=False)
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False)
+
+
 class NetSchedule(Base):
     """Weekly recurring schedule for a net (e.g. every Monday at 19:30)"""
     __tablename__ = "net_schedules"

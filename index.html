@@ -888,6 +888,7 @@
             <span class="text-muted" style="font-size:13px" data-i18n="Sessions">Sessions</span>
             <button class="btn btn-success btn-sm" onclick="toggleStartSessionForm()" data-i18n="▶ Start New Session">▶ Start New Session</button>
             <button class="btn btn-ghost btn-sm" onclick="toggleLogOfflineForm()" data-i18n="🕐 Log Past Net">🕐 Log Past Net</button>
+            <button class="btn btn-ghost btn-sm" onclick="openPaperPrint()" data-i18n="🖨 Print Script &amp; Roster">🖨 Print Script &amp; Roster</button>
             <button class="btn btn-ghost btn-sm" id="export-net-btn" onclick="exportNet()" data-i18n="⬇ Export All CSV">⬇ Export All CSV</button>
             <button class="btn btn-ghost btn-sm" onclick="showView('history', currentNetId)" data-i18n="📊 History">📊 History</button>
           </div>
@@ -1034,6 +1035,8 @@
                   <button class="btn btn-danger" id="end-session-btn" onclick="endSession()" data-i18n="■ End Session">■ End Session</button>
                   <button class="btn btn-ghost" onclick="openICS205(currentSessionId)" data-i18n="📄 ICS-205">📄 ICS-205</button>
                   <button class="btn btn-ghost" onclick="exportSession()" data-i18n="⬇ CSV">⬇ CSV</button>
+                  <button class="btn btn-ghost" onclick="openPaperPrint(true)" data-i18n="🖨 Print">🖨 Print</button>
+                  <button class="btn btn-ghost" onclick="openPaperScan()" data-i18n="📷 Scan Roster">📷 Scan Roster</button>
                   <button class="btn btn-ghost" onclick="openCheckinImportModal()" data-i18n="⬆ Import CSV">⬆ Import CSV</button>
                 </div>
               </div>
@@ -1690,8 +1693,9 @@
   <script src="/static/js/branding.js?v=25"></script>
   <script src="/static/js/report.js?v=21"></script>
   <script src="/static/js/nets.js?v=40"></script>
-  <script src="/static/js/sessions.js?v=37"></script>
+  <script src="/static/js/sessions.js?v=38"></script>
   <script src="/static/js/checkins.js?v=48"></script>
+  <script src="/static/js/paper.js?v=5"></script>
   <script src="/static/js/history.js?v=23"></script>
   <script src="/static/js/orgs.js?v=1"></script>
   <script src="/static/js/club-login.js?v=2"></script>

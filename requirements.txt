@@ -49,3 +49,10 @@ redis==5.2.1
 # code path actually runs (sending a web push notification). See README's
 # "Web Push Notifications" section.
 pywebpush==2.5.0
+
+# Printed rosters (paper_sheet.py). segno draws the code on each page; the
+# other two read a scan of it back: OpenCV finds the page and its tick boxes,
+# pypdfium2 opens PDFs from a scanner. Both load only when someone scans.
+segno==1.6.6
+opencv-python-headless==5.1.0.95
+pypdfium2==5.16.0
