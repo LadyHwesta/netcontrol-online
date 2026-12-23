@@ -3,8 +3,9 @@ Paper rosters: draws the printable sheet and reads a photo or scan of it back.
 
 Every page has a square mark in each corner and a code saying which roster and
 page it is, so a crooked photo can be straightened and each tick box found from
-the measurements below. Handwriting isn't recognized: anything written by hand
-is cut out as a picture for the operator to type in.
+the measurements below. Anything written by hand
+is cut out as a picture, for handwriting.py to guess at and the operator to
+check.
 
 All measurements are millimetres from the top left of the printed area, which
 fits both Letter and A4. Sheets already printed depend on them: if they change,
@@ -106,6 +107,7 @@ def draw(code: str, stations: list[dict], blank_rows: int, title: str, when: str
             parts.append(f'<rect x=".1" y="{y}" width="{WIDTH - .2}" height="{ROW}" fill="none" stroke="#777" stroke-width=".2"/>')
             if kind == "heading":
                 parts.append(_text(3, y + 5.5, 3.6, "NOT ON THE ROSTER, AND GUESTS", 'font-weight="700"'))
+                parts.append(_text(NAME[1] + 2, y + 5.3, 2.8, "Please print in block capitals", 'fill="#333"'))
                 continue
             for x in (14, CALL[0], NAME[0], NOTES[0]):
                 parts.append(f'<path d="M{x} {y}v{ROW}" stroke="#777" stroke-width=".2"/>')
@@ -133,7 +135,7 @@ SEARCH = 2.5           # how far (mm) a box may be from its place: paper bends
 EMPTY, TICKED = 0.02, 0.06   # share of the box with ink in it; between is unsure
 WRITTEN = 0.004        # same, for a space to write in
 
-_one_at_a_time = threading.Lock()   # pictures are big and the server is small
+one_at_a_time = threading.Lock()   # pictures are big and the server is small
 
 
 def _cv2():
@@ -319,6 +321,21 @@ class ReadPage:
         self._offset = fallback
         return result
 
+    def writing(self, line: int, left: float, right: float):
+        """Just what's written between two edges, close around it, or None.
+        Goes by the last row() looked at."""
+        cv2, np = self.cv2, self.np
+        dx, dy = self._offset
+        y, x = max(int((TOP + line * ROW + .6) * SCALE) + dy, 0), max(int((left + .8) * SCALE) + dx, 0)
+        window = np.s_[y:y + int((ROW - 1) * SCALE), x:int((right - .8) * SCALE) + dx]
+        count, _, boxes, _ = cv2.connectedComponentsWithStats(self.written[window].astype(np.uint8), connectivity=8)
+        boxes = boxes[1:][boxes[1:, cv2.CC_STAT_AREA] >= 15]     # leaves out specks
+        if not len(boxes):
+            return None
+        x1, y1 = boxes[:, :2].min(0)
+        x2, y2 = (boxes[:, :2] + boxes[:, 2:4]).max(0)
+        return self.flat[window][max(y1 - 6, 0):y2 + 6, max(x1 - 10, 0):x2 + 10]
+
     def picture(self, line: int, left: float, right: float) -> str:
         """The part of a row between two edges, from the last row() looked at."""
         dx, dy = self._offset
@@ -330,7 +347,7 @@ class ReadPage:
 def read_files(files: list[tuple[str, bytes]]) -> tuple[list[ReadPage], list[dict]]:
     """(pages read, problems). A picture that can't be read doesn't stop the rest."""
     pages, problems = [], []
-    with _one_at_a_time:
+    with one_at_a_time:
         for filename, data in files:
             try:
                 images = load_pages(data)

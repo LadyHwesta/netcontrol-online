@@ -4,6 +4,7 @@ a scan of the roster back into check-ins. The sheet itself is in paper_sheet.py;
 the script is put together in the browser (static/js/paper.js), like the live one.
 """
 
+import logging
 import secrets
 from datetime import datetime, time, timedelta, timezone
 from typing import Optional
@@ -14,9 +15,10 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+import handwriting
 import paper_sheet
 from database import get_db
-from models import Checkin, Net, NetSchedule, NetSession, PaperRoster, User
+from models import Checkin, Net, NetSchedule, NetSession, PaperRoster, StationRemark, User
 from net_dates import schedule_zone
 from routers.checkins import CheckinCreate, CheckinImportError, CheckinImportResult, _create_checkin
 from routers.deps import get_current_user, limiter
@@ -89,8 +91,11 @@ async def create_paper_roster(net_id: int, data: PaperRosterCreate, current_user
 
 class ScannedLine(BaseModel):
     kind: str                         # "station" | "written"
-    callsign: Optional[str] = None    # known for a station; typed in for a written line
+    callsign: Optional[str] = None    # known for a station; a guess for a written line
     name: Optional[str] = None
+    callsign_sure: bool = True        # for a guess: well ahead of any other
+    name_on_file: bool = False        # from earlier check-ins, not from the paper
+    notes: Optional[str] = None       # a guess
     checked_in: bool
     has_traffic: bool
     unsure: bool = False              # a faint mark: worth a look
@@ -116,10 +121,25 @@ def _assert_takes_checkins(session: NetSession):
         raise HTTPException(400, "This session is closed, so check-ins can't be added. To add a net run on paper, use Log Past Net and scan the roster there.")
 
 
-def _read_lines(pages, stations, layout, already_in) -> list[ScannedLine]:
+def _tidy(text: str) -> Optional[str]:
+    """Names come in block capitals."""
+    return (text.title() if len(text) > 2 and text.isupper() else text)[:100] or None
+
+
+def _read_lines(pages, stations, layout, already_in, names: dict, gmrs: bool) -> list[ScannedLine]:
     """Every station on the pages read, and each blank line somebody wrote on.
-    With two pictures of one page, a mark in either counts."""
+    With two pictures of one page, a mark in either counts. names: the stations
+    this net has had before."""
     lines: dict[tuple, ScannedLine] = {}
+    try:
+        reader = handwriting.Reader()
+    except Exception:            # the pictures can still be typed in
+        logging.getLogger("paper").exception("Handwriting can't be read")
+        reader = None
+
+    def written(page, number, edges):
+        return page.writing(number, *edges) if reader else None
+
     for page in pages:
         for number, (kind, n) in enumerate(layout[page.number - 1]):
             if kind not in ("station", "blank"):
@@ -139,15 +159,35 @@ def _read_lines(pages, stations, layout, already_in) -> list[ScannedLine]:
                     line.picture = page.picture(number, 0, paper_sheet.CALL[1])
             else:
                 line.picture = page.picture(number, 0, paper_sheet.NAME[1])
+                call, name = written(page, number, paper_sheet.CALL), written(page, number, paper_sheet.NAME)
+                if call is not None:
+                    guess, line.callsign_sure = reader.callsign(call, names, gmrs)
+                    line.callsign = guess or None
+                    line.already_in = line.callsign_sure and guess in already_in
+                if names.get(line.callsign):
+                    line.name, line.name_on_file = names[line.callsign], True
+                elif name is not None:
+                    line.name = _tidy(reader.text(name))
             if seen["notes_ink"]:
                 line.notes_picture = page.picture(number, *paper_sheet.NOTES)
+                notes = written(page, number, paper_sheet.NOTES)
+                line.notes = None if notes is None else reader.text(notes) or None
             earlier = lines.get((kind, n))
             if earlier:
                 line.checked_in |= earlier.checked_in
                 line.has_traffic |= earlier.has_traffic
-                line.notes_picture = line.notes_picture or earlier.notes_picture
+                if not line.notes_picture:
+                    line.notes_picture, line.notes = earlier.notes_picture, earlier.notes
+                if earlier.callsign_sure and earlier.callsign and not line.callsign_sure:
+                    line.callsign, line.callsign_sure, line.already_in = earlier.callsign, True, earlier.already_in
+                    line.name, line.name_on_file, line.picture = earlier.name, earlier.name_on_file, earlier.picture
             lines[(kind, n)] = line
     return [lines[key] for key in sorted(lines, key=lambda k: (k[0] == "blank", k[1]))]
+
+
+def _read_lines_in_turn(*args):
+    with paper_sheet.one_at_a_time:
+        return _read_lines(*args)
 
 
 @router.post("/sessions/{session_id}/paper-scan", response_model=ScanResult)
@@ -181,7 +221,13 @@ async def scan_paper_roster(
     layout = paper_sheet.layout(len(roster.stations), roster.blank_rows)
     pages = [p for p in pages if 1 <= p.number <= len(layout)]
     already_in = set((await db.execute(select(Checkin.callsign).filter(Checkin.session_id == session_id))).scalars())
-    lines = await run_in_threadpool(_read_lines, pages, roster.stations, layout, already_in)
+    net = await db.get(Net, session.net_id)
+    names = {c: n for c, n in (await db.execute(
+        select(Checkin.callsign, Checkin.name).join(NetSession, Checkin.session_id == NetSession.id)
+        .filter(NetSession.net_id == session.net_id).order_by(Checkin.id))).all()}
+    names.update({r.callsign: r.preferred_name for r in (await db.execute(
+        select(StationRemark).filter(StationRemark.net_id == session.net_id))).scalars() if r.preferred_name})
+    lines = await run_in_threadpool(_read_lines_in_turn, pages, roster.stations, layout, already_in, names, net.net_type == "gmrs")
     read = {p.number for p in pages}
     return ScanResult(lines=lines, pages_read=len(read), problems=problems,
                       missing_pages=[n for n in range(1, len(layout) + 1) if n not in read])

@@ -247,7 +247,7 @@ function showScanReview(result) {
   };
   paperModal('paper-review-modal', `📷 ${t('Check the Scan')}`, `
     ${warnings.join('')}
-    <p style="margin:0;font-size:13px;line-height:1.5">${t('Compare this with the paper, then add the check-ins. Type in whatever was written by hand.')}</p>
+    <p style="margin:0;font-size:13px;line-height:1.5">${t('Compare this with the paper, then add the check-ins. Handwriting is a first guess, so check it against the pictures and correct what is wrong.')}</p>
     ${group(t('Written in by hand'), 'written')}
     ${group(t('On the roster'), 'station')}
     ${scannedLines.length ? '' : `<p>${t('No marks were found.')}</p>`}
@@ -256,16 +256,18 @@ function showScanReview(result) {
      <button class="btn btn-ghost" onclick="closePaperModal('paper-review-modal')">${t('Cancel')}</button>
      <button class="btn btn-primary" id="paper-review-save" onclick="savePaperScan(this)">${t('Add Check-ins')}</button>`, 760);
   countScanned();
+  scannedLines.forEach((line, i) => { if (line.kind === 'written' && line.callsign) lookUpScanned(i); });
 }
 
 function scanRow(line, i) {
   const written = line.kind === 'written';
   const picture = (src, alt) => src ? `<img src="${esc(src)}" alt="${alt}" style="display:block;max-width:100%;border:1px solid var(--lc-border);border-radius:4px;margin:4px 0" />` : '';
   const who = written
-    ? `<input class="form-control mono" id="scan-call-${i}" maxlength="12" placeholder="${t('Call sign')}" aria-label="${t('Call sign')}" autocomplete="off" style="flex:1;min-width:110px;text-transform:uppercase" onchange="lookUpScanned(${i})" />
-       <input class="form-control" id="scan-name-${i}" maxlength="100" placeholder="${t('Name')}" aria-label="${t('Name')}" autocomplete="off" style="flex:2;min-width:140px" />`
+    ? `<input class="form-control mono" id="scan-call-${i}" value="${esc(line.callsign)}" maxlength="12" placeholder="${t('Call sign')}" aria-label="${t('Call sign')}" autocomplete="off" style="flex:1;min-width:110px;text-transform:uppercase" onchange="scannedCallChanged(${i})" />
+       <input class="form-control" id="scan-name-${i}" value="${esc(line.name)}" ${line.name_on_file ? `data-found="${esc(line.name)}"` : ''} maxlength="100" placeholder="${t('Name')}" aria-label="${t('Name')}" autocomplete="off" style="flex:2;min-width:140px" />`
     : `<strong class="mono" style="min-width:80px">${esc(line.callsign)}</strong><span style="flex:1;min-width:110px">${esc(line.name)}</span>`;
-  const tag = line.already_in ? `<span class="badge badge-gray">${t('Already checked in')}</span>`
+  const tag = line.already_in ? `<span class="badge badge-gray" id="scan-tag-${i}">${t('Already checked in')}</span>`
+    : written && line.callsign && !line.callsign_sure ? `<span class="badge" id="scan-tag-${i}" style="background:var(--lc-orange);color:#000">${t('Not sure of the call sign, please check')}</span>`
     : line.unsure ? `<span class="badge" style="background:var(--lc-orange);color:#000">${t('Faint mark, please check')}</span>` : '';
   return `<div style="border-top:1px solid var(--lc-border);padding:7px 0">
     ${picture(line.picture, t('The line as written'))}
@@ -274,8 +276,9 @@ function scanRow(line, i) {
       <label style="display:flex;gap:5px;align-items:center;cursor:pointer;margin:0"><input type="checkbox" id="scan-traffic-${i}" ${line.has_traffic ? 'checked' : ''} /> ${t('Traffic')}</label>
       ${who} ${tag}
     </div>
+    ${written ? `<div id="scan-license-${i}" class="text-muted" role="status" style="font-size:12px;margin-top:3px"></div>` : ''}
     ${line.notes_picture ? `${picture(line.notes_picture, t('Notes as written'))}
-      <input class="form-control" id="scan-notes-${i}" placeholder="${t('Comments')}" aria-label="${t('Comments')}" autocomplete="off" />` : ''}
+      <input class="form-control" id="scan-notes-${i}" value="${esc(line.notes)}" placeholder="${t('Comments')}" aria-label="${t('Comments')}" autocomplete="off" />` : ''}
   </div>`;
 }
 
@@ -285,16 +288,29 @@ function countScanned() {
   if (el) el.textContent = tn(n, '{n} check-in to add', '{n} check-ins to add');
 }
 
+function scannedCallChanged(i) {
+  document.getElementById(`scan-tag-${i}`)?.remove();    // it was about the guess
+  document.getElementById(`scan-in-${i}`).checked = true;
+  countScanned();
+  lookUpScanned(i);
+}
+
+// Whose call sign it is: the quickest way to notice one that was misread.
 async function lookUpScanned(i) {
   const callsign = document.getElementById(`scan-call-${i}`).value.trim().toUpperCase();
   const nameEl = document.getElementById(`scan-name-${i}`);
   // A name filled in here belongs to the previous call sign; one typed by hand stays.
   if (nameEl.dataset.found === nameEl.value) nameEl.value = '';
-  if (callsign.length < 3 || nameEl.value) return;
+  const license = document.getElementById(`scan-license-${i}`);
+  license.textContent = '';
+  if (callsign.length < 3) return;
   try {
     const found = await apiFetch(`/callsign/${encodeURIComponent(callsign)}/lookup`);
     const still = document.getElementById(`scan-call-${i}`)?.value.trim().toUpperCase() === callsign;
-    if (found.name && still && !nameEl.value) nameEl.value = nameEl.dataset.found = found.name;
+    if (!still) return;
+    if (found.name && !nameEl.value) nameEl.value = nameEl.dataset.found = found.name;
+    license.textContent = found.name ? t('{callsign} is licensed to {name}').replace('{callsign}', callsign).replace('{name}', found.name)
+      : `⚠ ${t('No license found for {callsign}').replace('{callsign}', callsign)}`;
   } catch {}
 }
 

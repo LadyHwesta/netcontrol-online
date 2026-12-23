@@ -17,7 +17,7 @@ PX = 10   # pixels per mm in the pictures these tests make
 
 def picture(code, page, stations, blank_rows, ticks=(), writing=(), tilt=0, marks=4, streaks=False):
     """A photo of a filled-in page, drawn from the same measurements as the
-    SVG. ticks: (line, "in" | "traffic"); writing: (line, x)."""
+    SVG. ticks: (line, "in" | "traffic"); writing: (line, x, text)."""
     import segno
     S = paper_sheet
     img = np.full((S.HEIGHT * PX, S.WIDTH * PX), 255, np.uint8)
@@ -39,8 +39,8 @@ def picture(code, page, stations, blank_rows, ticks=(), writing=(), tilt=0, mark
     for line, which in ticks:
         x, y = (S.IN_X if which == "in" else S.TRAFFIC_X), S.TOP + line * S.ROW + 1.5
         cv2.polylines(img, [np.int32([((x + 1) * PX, (y + 2.5) * PX), ((x + 2) * PX, (y + 4) * PX), ((x + 5.5) * PX, (y - .5) * PX)])], False, 40, 5)
-    for line, x in writing:
-        cv2.putText(img, "W7NEW", (x * PX, (S.TOP + line * S.ROW + 6) * PX), cv2.FONT_HERSHEY_SCRIPT_SIMPLEX, 1.8, 40, 4)
+    for line, x, words in writing:
+        cv2.putText(img, words, (x * PX, (S.TOP + line * S.ROW + 6) * PX), cv2.FONT_HERSHEY_SIMPLEX, 1.6, 40, 4, cv2.LINE_AA)
     img = cv2.copyMakeBorder(img, 100, 100, 100, 100, cv2.BORDER_CONSTANT, value=235)
     if tilt:
         h, w = img.shape
@@ -136,7 +136,7 @@ class TestScan:
     def test_ticks_and_writing_are_found(self, client, admin_headers, printed):
         code, sid = printed
         for tilt in (0, 4, 180):
-            image = picture(code, 1, STATIONS, 12, ticks=[(0, "in"), (0, "traffic"), (4, "traffic")], writing=[(4, 31), (1, 125)], tilt=tilt)
+            image = picture(code, 1, STATIONS, 12, ticks=[(0, "in"), (0, "traffic"), (4, "traffic")], writing=[(4, 31, "W7NEW"), (4, 65, "TIESA"), (1, 125, "WEAK")], tilt=tilt)
             resp = scan(client, admin_headers, sid, image)
             assert resp.status_code == 200, resp.text
             data = resp.json()
@@ -144,12 +144,35 @@ class TestScan:
             assert (k7abc["callsign"], k7abc["name"], k7abc["checked_in"], k7abc["has_traffic"]) == ("K7ABC", "Katy", True, True)
             assert (w1aw["callsign"], w1aw["checked_in"], w1aw["has_traffic"]) == ("W1AW", False, False)
             assert w1aw["notes_picture"].startswith("data:image/jpeg") and k7abc["notes_picture"] is None
-            assert written["kind"] == "written" and written["checked_in"] and written["has_traffic"] and written["callsign"] is None
+            assert written["kind"] == "written" and written["checked_in"] and written["has_traffic"] and written["callsign"] == "W7NEW" and written["name"] == "Tiesa"
+            assert w1aw["notes"] == "WEAK"
             assert written["picture"].startswith("data:image/jpeg")
             assert not any(line["unsure"] for line in data["lines"])
             assert data["missing_pages"] == [] and data["problems"] == []
         # Reading it saved nothing.
         assert client.get(f"/sessions/{sid}/checkins", headers=admin_headers).json() == []
+
+    def test_a_guest_the_net_knows_gets_the_name_on_file(self, client, admin_headers, printed):
+        code, sid = printed
+        image = picture(code, 1, STATIONS, 12, writing=[(4, 31, "N0ONE"), (4, 65, "SOMEBODY")])
+        guest = scan(client, admin_headers, sid, image).json()["lines"][-1]
+        assert (guest["callsign"], guest["callsign_sure"], guest["name"], guest["name_on_file"]) == ("N0ONE", True, "N0ONE Name", True)
+        client.post(f"/sessions/{sid}/checkins", json={"callsign": "N0ONE"}, headers=admin_headers)
+        assert scan(client, admin_headers, sid, image).json()["lines"][-1]["already_in"]
+
+    def test_still_works_when_handwriting_cannot_be_read(self, client, admin_headers, printed, monkeypatch):
+        monkeypatch.setattr("handwriting.MODEL", "/nowhere")
+        code, sid = printed
+        guest = scan(client, admin_headers, sid, picture(code, 1, STATIONS, 12, writing=[(4, 31, "W7NEW")])).json()["lines"][-1]
+        assert guest["callsign"] is None and guest["picture"] and guest["checked_in"]
+
+    def test_call_sign_shapes(self):
+        from handwriting import _fits
+        for call in ("W1AW", "KF7KOL", "K7A", "VE3ABC", "2E0ABC", "9A1AA", "W7PAT/M", "AA1A/QRP"):
+            assert _fits(call, False, True), call
+        for call in ("W1", "1AW", "WRAB123", "KF7KOLX"):
+            assert not _fits(call, False, True), call
+        assert _fits("WRAB123", True, True) and _fits("KAE1234", True, True)
 
     def test_three_corners_are_enough_but_two_are_not(self, client, admin_headers, printed):
         code, sid = printed
@@ -177,7 +200,7 @@ class TestScan:
     def test_missing_page_is_named(self, client, admin_headers, regulars):
         code = print_roster(client, admin_headers, regulars["id"], blank_rows=40)["code"]
         sid = client.post(f"/nets/{regulars['id']}/sessions", json={}, headers=admin_headers).json()["id"]
-        data = scan(client, admin_headers, sid, picture(code, 2, STATIONS, 40, writing=[(3, 31)])).json()
+        data = scan(client, admin_headers, sid, picture(code, 2, STATIONS, 40, writing=[(3, 31, "W7NEW")])).json()
         assert data["missing_pages"] == [1] and [line["kind"] for line in data["lines"]] == ["written"]
 
     def test_two_pictures_of_one_page_count_once(self, client, admin_headers, printed):
