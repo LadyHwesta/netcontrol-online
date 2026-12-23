@@ -222,9 +222,11 @@ async def scan_paper_roster(
     pages = [p for p in pages if 1 <= p.number <= len(layout)]
     already_in = set((await db.execute(select(Checkin.callsign).filter(Checkin.session_id == session_id))).scalars())
     net = await db.get(Net, session.net_id)
-    names = {c: n for c, n in (await db.execute(
-        select(Checkin.callsign, Checkin.name).join(NetSession, Checkin.session_id == NetSession.id)
-        .filter(NetSession.net_id == session.net_id).order_by(Checkin.id))).all()}
+    names = {}
+    for callsign, name in (await db.execute(
+            select(Checkin.callsign, Checkin.name).join(NetSession, Checkin.session_id == NetSession.id)
+            .filter(NetSession.net_id == session.net_id).order_by(Checkin.id))).all():
+        names[callsign] = name or names.get(callsign)
     names.update({r.callsign: r.preferred_name for r in (await db.execute(
         select(StationRemark).filter(StationRemark.net_id == session.net_id))).scalars() if r.preferred_name})
     lines = await run_in_threadpool(_read_lines_in_turn, pages, roster.stations, layout, already_in, names, net.net_type == "gmrs")

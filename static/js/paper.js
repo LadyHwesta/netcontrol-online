@@ -290,6 +290,9 @@ function countScanned() {
 
 function scannedCallChanged(i) {
   document.getElementById(`scan-tag-${i}`)?.remove();    // it was about the guess
+  // A name filled in from records belongs to the previous call sign; one typed by hand stays.
+  const nameEl = document.getElementById(`scan-name-${i}`);
+  if (nameEl.dataset.found === nameEl.value) nameEl.value = '';
   document.getElementById(`scan-in-${i}`).checked = true;
   countScanned();
   lookUpScanned(i);
@@ -299,8 +302,6 @@ function scannedCallChanged(i) {
 async function lookUpScanned(i) {
   const callsign = document.getElementById(`scan-call-${i}`).value.trim().toUpperCase();
   const nameEl = document.getElementById(`scan-name-${i}`);
-  // A name filled in here belongs to the previous call sign; one typed by hand stays.
-  if (nameEl.dataset.found === nameEl.value) nameEl.value = '';
   const license = document.getElementById(`scan-license-${i}`);
   license.textContent = '';
   if (callsign.length < 3) return;
