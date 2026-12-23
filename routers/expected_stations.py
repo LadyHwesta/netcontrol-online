@@ -53,17 +53,9 @@ async def _checkin_counts_in_window(net_id: int, weeks: int, db: AsyncSession):
     return result.all()
 
 
-@router.get("/nets/{net_id}/expected", response_model=list[ExpectedStation])
-async def expected_stations(
-    net_id: int,
-    weeks: int = Query(4, ge=1, le=52),
-    min_checkins: int = Query(2, ge=1),
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """Return callsigns that checked in >= min_checkins times in the past N weeks for this net."""
-    await _get_editable_net(net_id, current_user, db)
-
+async def qualifying_stations(net_id: int, weeks: int, min_checkins: int, db: AsyncSession) -> list[ExpectedStation]:
+    """Stations with at least min_checkins in the past `weeks` weeks, in call
+    sign suffix order. Also what a printed roster lists (routers/paper.py)."""
     rows = await _checkin_counts_in_window(net_id, weeks, db)
     preferred_names = await _preferred_names_for_net(net_id, db)
     stations = [
@@ -77,6 +69,20 @@ async def expected_stations(
     ]
     stations.sort(key=lambda s: _suffix(s.callsign))
     return stations
+
+
+@router.get("/nets/{net_id}/expected", response_model=list[ExpectedStation])
+async def expected_stations(
+    net_id: int,
+    weeks: int = Query(4, ge=1, le=52),
+    min_checkins: int = Query(2, ge=1),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return callsigns that checked in >= min_checkins times in the past N weeks for this net."""
+    await _get_editable_net(net_id, current_user, db)
+
+    return await qualifying_stations(net_id, weeks, min_checkins, db)
 
 
 @router.get("/nets/{net_id}/expected/almost", response_model=list[ExpectedStation])

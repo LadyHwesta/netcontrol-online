@@ -1,0 +1,212 @@
+"""
+Running a net on paper: what a printed net script and roster need, and reading
+a scan of the roster back into check-ins. The sheet itself is in paper_sheet.py;
+the script is put together in the browser (static/js/paper.js), like the live one.
+"""
+
+import secrets
+from datetime import datetime, time, timedelta, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
+
+import paper_sheet
+from database import get_db
+from models import Checkin, Net, NetSchedule, NetSession, PaperRoster, User
+from net_dates import schedule_zone
+from routers.checkins import CheckinCreate, CheckinImportError, CheckinImportResult, _create_checkin
+from routers.deps import get_current_user, limiter
+from routers.expected_stations import qualifying_stations
+from routers.helpers import _get_editable_net, _get_net_for_user, _get_session_for_user
+from routers.schedules import _duty_labels_for_session, _next_occurrences
+
+router = APIRouter()
+
+KEEP_DAYS = 365                # how long a printed roster can still be scanned
+MAX_FILE = 25 * 1024 * 1024
+CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # none that look alike
+
+
+class PaperDate(BaseModel):
+    starts_at: Optional[datetime]   # None for a net with no schedule
+    timezone: Optional[str]
+    duty: dict
+
+
+@router.get("/nets/{net_id}/paper-dates", response_model=list[PaperDate])
+async def paper_dates(net_id: int, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """The net's next dates with who signed up for each, to fill in the script."""
+    net = await _get_net_for_user(net_id, current_user, db)
+    schedules = (await db.execute(select(NetSchedule).filter(NetSchedule.net_id == net_id))).scalars().all()
+    slots = []
+    for schedule in schedules:
+        zone = schedule_zone(schedule)
+        for day in _next_occurrences(schedule, 5):
+            slots.append((datetime.combine(day, time.fromisoformat(schedule.start_time), tzinfo=zone), str(zone)))
+    slots.sort(key=lambda slot: slot[0])
+    moments = slots[:8] or [(None, None)]
+    return [
+        PaperDate(starts_at=starts_at, timezone=zone, duty=await _duty_labels_for_session(
+            net, NetSession(net_id=net_id, started_at=starts_at or datetime.now(timezone.utc)), db))
+        for starts_at, zone in moments
+    ]
+
+
+class PaperRosterCreate(BaseModel):
+    weeks: int = Field(4, ge=1, le=52)
+    min_checkins: int = Field(2, ge=1)
+    blank_rows: int = Field(12, ge=0, le=100)
+    when: str = Field("", max_length=100)       # printed as given: the reader's own date format
+    net_control: str = Field("", max_length=130)
+
+
+class PaperRosterOut(BaseModel):
+    code: str
+    station_count: int
+    pages: list[str]    # one SVG each
+
+
+@router.post("/nets/{net_id}/paper-rosters", response_model=PaperRosterOut, status_code=201)
+async def create_paper_roster(net_id: int, data: PaperRosterCreate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    net = await _get_editable_net(net_id, current_user, db)   # same as Expected Stations
+    stations = [
+        {"callsign": s.callsign, "name": s.name}
+        for s in await qualifying_stations(net_id, data.weeks, data.min_checkins, db)
+    ]
+    code = "".join(secrets.choice(CODE_LETTERS) for _ in range(8))
+    await db.execute(delete(PaperRoster).where(
+        PaperRoster.net_id == net_id, PaperRoster.created_at < datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS)))
+    db.add(PaperRoster(net_id=net_id, code=code, stations=stations, blank_rows=data.blank_rows))
+    details = " · ".join(filter(None, [net.frequency, f"Net Control: {data.net_control}" if data.net_control else None]))
+    pages = paper_sheet.draw(code, stations, data.blank_rows, net.name, data.when, details)
+    await db.commit()
+    return PaperRosterOut(code=code, station_count=len(stations), pages=pages)
+
+
+class ScannedLine(BaseModel):
+    kind: str                         # "station" | "written"
+    callsign: Optional[str] = None    # known for a station; typed in for a written line
+    name: Optional[str] = None
+    checked_in: bool
+    has_traffic: bool
+    unsure: bool = False              # a faint mark: worth a look
+    already_in: bool = False
+    picture: Optional[str] = None     # the line as it was written
+    notes_picture: Optional[str] = None
+
+
+class ScanProblem(BaseModel):
+    file: str
+    reason: str
+
+
+class ScanResult(BaseModel):
+    lines: list[ScannedLine]
+    pages_read: int
+    missing_pages: list[int]
+    problems: list[ScanProblem]
+
+
+def _assert_takes_checkins(session: NetSession):
+    if session.is_offline_locked if session.is_offline else session.ended_at is not None:
+        raise HTTPException(400, "This session is closed, so check-ins can't be added. To add a net run on paper, use Log Past Net and scan the roster there.")
+
+
+def _read_lines(pages, stations, layout, already_in) -> list[ScannedLine]:
+    """Every station on the pages read, and each blank line somebody wrote on.
+    With two pictures of one page, a mark in either counts."""
+    lines: dict[tuple, ScannedLine] = {}
+    for page in pages:
+        for number, (kind, n) in enumerate(layout[page.number - 1]):
+            if kind not in ("station", "blank"):
+                continue
+            seen = page.row(number)
+            if kind == "blank" and not (seen["call_ink"] or seen["name_ink"] or seen["checked_in"]):
+                continue
+            line = ScannedLine(
+                kind="station" if kind == "station" else "written",
+                checked_in=seen["checked_in"] or kind == "blank",
+                has_traffic=seen["traffic"], unsure=seen.get("unsure", False),
+            )
+            if kind == "station":
+                line.callsign, line.name = stations[n]["callsign"], stations[n]["name"]
+                line.already_in = line.callsign in already_in
+                if line.unsure:
+                    line.picture = page.picture(number, 0, paper_sheet.CALL[1])
+            else:
+                line.picture = page.picture(number, 0, paper_sheet.NAME[1])
+            if seen["notes_ink"]:
+                line.notes_picture = page.picture(number, *paper_sheet.NOTES)
+            earlier = lines.get((kind, n))
+            if earlier:
+                line.checked_in |= earlier.checked_in
+                line.has_traffic |= earlier.has_traffic
+                line.notes_picture = line.notes_picture or earlier.notes_picture
+            lines[(kind, n)] = line
+    return [lines[key] for key in sorted(lines, key=lambda k: (k[0] == "blank", k[1]))]
+
+
+@router.post("/sessions/{session_id}/paper-scan", response_model=ScanResult)
+@limiter.limit("20/minute")
+async def scan_paper_roster(
+    request: Request, session_id: int, files: list[UploadFile] = File(...),
+    current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
+):
+    """Reads pictures of a printed roster. Saves nothing: the operator checks
+    the result first, then it comes back through paper-checkins below."""
+    session = await _get_session_for_user(session_id, current_user, db)
+    _assert_takes_checkins(session)
+    if len(files) > paper_sheet.MAX_PAGES:
+        raise HTTPException(400, f"Choose up to {paper_sheet.MAX_PAGES} files at a time")
+    contents = []
+    for f in files:
+        data = await f.read(MAX_FILE + 1)
+        if len(data) > MAX_FILE:
+            raise HTTPException(400, f"{f.filename} is larger than 25 MB")
+        contents.append((f.filename or "Picture", data))
+    pages, problems = await run_in_threadpool(paper_sheet.read_files, contents)
+    if not pages:
+        raise HTTPException(400, " ".join(f"{p['file']} {p['reason']}." for p in problems))
+    codes = {p.code for p in pages}
+    if len(codes) > 1:
+        raise HTTPException(400, "These pages are from different printed rosters. Scan one roster at a time.")
+    roster = (await db.execute(select(PaperRoster).filter(
+        PaperRoster.code == codes.pop(), PaperRoster.net_id == session.net_id))).scalar_one_or_none()
+    if not roster:
+        raise HTTPException(400, "This roster was printed for a different net, or more than a year ago.")
+    layout = paper_sheet.layout(len(roster.stations), roster.blank_rows)
+    pages = [p for p in pages if 1 <= p.number <= len(layout)]
+    already_in = set((await db.execute(select(Checkin.callsign).filter(Checkin.session_id == session_id))).scalars())
+    lines = await run_in_threadpool(_read_lines, pages, roster.stations, layout, already_in)
+    read = {p.number for p in pages}
+    return ScanResult(lines=lines, pages_read=len(read), problems=problems,
+                      missing_pages=[n for n in range(1, len(layout) + 1) if n not in read])
+
+
+class PaperCheckins(BaseModel):
+    checkins: list[CheckinCreate] = Field(max_length=500)
+
+
+@router.post("/sessions/{session_id}/paper-checkins", response_model=CheckinImportResult)
+async def add_paper_checkins(session_id: int, data: PaperCheckins, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Adds the check-ins the operator confirmed. Like the CSV import, one that
+    can't be added is reported and doesn't stop the others."""
+    session = await _get_session_for_user(session_id, current_user, db)
+    _assert_takes_checkins(session)
+    net = (await db.execute(select(Net).filter(Net.id == session.net_id))).scalar_one()
+    imported, errors = 0, []
+    for number, checkin in enumerate(data.checkins, 1):
+        if not checkin.callsign or len(checkin.callsign) > 12:
+            errors.append(CheckinImportError(row=number, callsign=checkin.callsign, reason="Not a call sign"))
+            continue
+        checkin.name = (checkin.name or "").strip()[:100] or None
+        try:
+            await _create_checkin(session, net, checkin, db)
+            imported += 1
+        except HTTPException as e:
+            errors.append(CheckinImportError(row=number, callsign=checkin.callsign, reason=str(e.detail)))
+    return CheckinImportResult(imported=imported, skipped=len(errors), errors=errors)

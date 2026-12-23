@@ -150,7 +150,7 @@ function scriptBlockFormat(escapedText) {
     closeList();
 
     if (heading) {
-      out.push(`<div style="${SCRIPT_HEADING_STYLES[heading[1].length - 1]}">${scriptInlineFormat(heading[2])}</div>`);
+      out.push(`<div class="script-h${heading[1].length}" style="${SCRIPT_HEADING_STYLES[heading[1].length - 1]}">${scriptInlineFormat(heading[2])}</div>`);
     } else if (rule) {
       out.push('<hr style="border:none;border-top:1px solid var(--lc-blue);margin:8px 0;opacity:.5">');
     } else {

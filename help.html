@@ -166,6 +166,14 @@
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="CHANGELOG">CHANGELOG</h3>
 
           <div style="border-left:3px solid var(--lc-orange);padding-left:12px;margin-bottom:14px">
+            <div style="font-size:12px;font-weight:700;color:var(--lc-orange);margin-bottom:4px">2026-12-22 — Running a Net on Paper (v2.64.0)</div>
+            <ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.7">
+              <li>New <strong>🖨 Print Script &amp; Roster</strong> button on a net's Sessions list, and <strong>🖨 Print</strong> in an open session. It prints the net script with the names filled in, and a roster of your regular stations with boxes to tick for checked in and traffic, plus empty lines for everyone else.</li>
+              <li>New <strong>📷 Scan Roster</strong> button in a session. Take a photo of the filled-in roster and the ticks become check-ins, once you've looked them over. Lines written by hand are shown as pictures for you to type in.</li>
+            </ul>
+          </div>
+
+          <div style="border-left:3px solid var(--lc-orange);padding-left:12px;margin-bottom:14px">
             <div style="font-size:12px;font-weight:700;color:var(--lc-orange);margin-bottom:4px">2026-12-22 — Evening Nets (v2.60.3)</div>
             <ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.7">
               <li>Dates now follow the net's own time zone. In the Americas, an evening net used to leave the sign-up list hours before it started, its reminders usually weren't sent, and the session showed whoever started it instead of whoever signed up.</li>
@@ -1645,6 +1653,7 @@
                 <a href="#" style="color:var(--lc-blue)" onclick="return jumpToHelp('checkin','help-sec-remarks')" data-i18n="Station Remarks">Station Remarks</a>
                 <a href="#" style="color:var(--lc-blue)" onclick="return jumpToHelp('checkin','help-sec-checkin-form')" data-i18n="Manual Check-In Form">Manual Check-In Form</a>
                 <a href="#" style="color:var(--lc-blue)" onclick="return jumpToHelp('checkin','help-sec-csv-import')" data-i18n="Bulk Import from CSV">Bulk Import from CSV</a>
+                <a href="#" style="color:var(--lc-blue)" onclick="return jumpToHelp('checkin','help-sec-paper')" data-i18n="Running a Net on Paper">Running a Net on Paper</a>
                 <a href="#" style="color:var(--lc-blue)" onclick="return jumpToHelp('checkin','help-sec-gmrs')" data-i18n="GMRS Nets">GMRS Nets</a>
                 <a href="#" style="color:var(--lc-blue)" onclick="return jumpToHelp('checkin','help-sec-expected')" data-i18n="Expected Stations">Expected Stations</a>
                 <a href="#" style="color:var(--lc-blue)" onclick="return jumpToHelp('checkin','help-sec-traffic-mgmt')" data-i18n="Traffic Management">Traffic Management</a>
@@ -1755,6 +1764,14 @@
           <p style="margin:0 0 8px">Click <strong>⬆ Import CSV</strong> in a session's toolbar (next to <strong>⬇ CSV</strong> export) to add a whole roster at once instead of typing each check-in in by hand — built mainly for <strong>🕐 Log Past Net</strong>, where you're often re-entering a full paper roster after the fact, but it works on any session that can still take check-ins, live ones included.</p>
           <p style="margin:0 0 8px">The dialog has a <strong>Download a sample CSV</strong> link showing the exact columns expected. Only <strong>Callsign</strong> is required; Name, Signal Report, Comments, Has Traffic, Evac Zone, and the two DMR fields are all optional and matched case-insensitively, so your own column headers don't need to match exactly.</p>
           <p style="margin:0">Each row is validated independently — a bad row (a missing callsign, a duplicate) is reported and skipped without blocking the rest of the import.</p>
+        </div>
+
+        <div class="card" style="margin-bottom:16px" id="help-sec-paper">
+          <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="RUNNING A NET ON PAPER">RUNNING A NET ON PAPER</h3>
+          <p style="margin:0 0 8px"><strong>Print</strong>: open the net and click <strong>🖨 Print Script &amp; Roster</strong>. Pick the date, and Net Control is filled in from the sign-up for that day. Names nobody has signed up for yet print as a line to fill in by hand. The roster lists the stations with enough check-ins in the past weeks, the same rule as Expected Stations, under their preferred names if they have one.</p>
+          <p style="margin:0 0 8px"><strong>During the net</strong>: tick <strong>IN</strong> when a station checks in, and <strong>TRAFFIC</strong> if they have some. Write everyone else on the empty lines.</p>
+          <p style="margin:0 0 8px"><strong>Scan</strong>: open the session, or use <strong>🕐 Log Past Net</strong> if you didn't start one, then click <strong>📷 Scan Roster</strong> and choose a photo of each page, or a scan. Lay the page flat with all four corner squares in the picture. Check the result against the paper, type in the lines written by hand, and click <strong>Add Check-ins</strong>. Nothing is saved before that, and the pictures aren't kept.</p>
+          <p style="margin:0">Only rosters printed from NetControl can be scanned, for a year after printing. A live session has to be scanned before you end it.</p>
         </div>
 
         <div class="card" style="margin-bottom:16px" id="help-sec-gmrs">
