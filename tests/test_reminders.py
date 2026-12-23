@@ -146,6 +146,27 @@ class TestSendDueReminders:
         assert sent == 2
 
 
+class TestReminderInTheNetsOwnTimeZone:
+    async def _remind(self, client, headers, db, start_time, day, now):
+        net = _reminder_net(client, headers, minutes_before=30)
+        sched = client.post(f"/nets/{net['id']}/schedules", json={
+            "day_of_week": day.weekday(), "start_time": start_time, "timezone": "America/Los_Angeles"}, headers=headers).json()
+        resp = client.post(f"/nets/{net['id']}/signups", json={
+            "schedule_id": sched["id"], "slot_date": str(day), "callsign": "W1AW", "email": "op@example.com"}, headers=headers)
+        assert resp.status_code == 201, resp.text
+        return await send_due_reminders(db, now_utc=now)
+
+    async def test_evening_net(self, client, admin_headers, db):
+        """7:30 PM Tuesday there; Wednesday in UTC."""
+        now = datetime(2026, 12, 30, 3, 10, tzinfo=timezone.utc)
+        assert await self._remind(client, admin_headers, db, "19:30", datetime(2026, 12, 29).date(), now) == 1
+
+    async def test_just_after_midnight(self, client, admin_headers, db):
+        """12:10 AM Wednesday there; the reminder is due on Tuesday."""
+        now = datetime(2026, 12, 30, 7, 50, tzinfo=timezone.utc)
+        assert await self._remind(client, admin_headers, db, "00:10", datetime(2026, 12, 30).date(), now) == 1
+
+
 class TestSignupPushReminders:
     """Web push alongside email, for the exact same NetControlSignup
     reminder occasion above -- same due window, same reminder_sent_at

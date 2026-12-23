@@ -39,7 +39,6 @@ from datetime import date, datetime, timedelta, timezone
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr, formatdate, make_msgid, parseaddr
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import func, or_, select
 
@@ -59,6 +58,7 @@ if not os.getenv("DATABASE_URL"):
 
 import settings_store  # noqa: E402
 from database import SessionLocal  # noqa: E402
+from net_dates import schedule_day, schedule_zone  # noqa: E402
 from models import Net, NetControlShift, NetControlSignup, NetSchedule, NetSession, PushSubscription, User  # noqa: E402
 
 SMTP_HOST     = os.getenv("SMTP_HOST", "")
@@ -176,15 +176,11 @@ def occurrence_start_utc(schedule: NetSchedule, occ_date: date):
     """The schedule's start_time/timezone on occ_date, converted to UTC.
     Returns None if the schedule has malformed time/timezone data."""
     try:
-        tz = ZoneInfo(schedule.timezone or "UTC")
-    except ZoneInfoNotFoundError:
-        tz = ZoneInfo("UTC")
-    try:
         h, m = map(int, schedule.start_time.split(":"))
     except (ValueError, AttributeError):
         return None
     naive = datetime(occ_date.year, occ_date.month, occ_date.day, h, m)
-    return naive.replace(tzinfo=tz).astimezone(timezone.utc)
+    return naive.replace(tzinfo=schedule_zone(schedule)).astimezone(timezone.utc)
 
 
 # ── Core logic (importable for tests) ───────────────────────────────────────
@@ -202,14 +198,12 @@ async def send_due_reminders(db, now_utc: datetime = None) -> int:
     section for why). `now_utc` is overridable for testing; defaults to the
     real current time."""
     now_utc = now_utc or datetime.now(timezone.utc)
-    today = now_utc.date()   # UTC calendar date, kept consistent with now_utc for the window math below
 
     schedules = (await db.execute(
         select(NetSchedule)
         .join(Net, NetSchedule.net_id == Net.id)
         .filter(Net.reminder_enabled == True)
         .filter(Net.reminder_minutes_before.isnot(None))
-        .filter(NetSchedule.day_of_week == today.weekday())
     )).scalars().all()
 
     sent = 0
@@ -218,7 +212,11 @@ async def send_due_reminders(db, now_utc: datetime = None) -> int:
         if not net:
             continue
 
-        start_utc = occurrence_start_utc(sched, today)
+        # The net's next date, by the calendar where it is. The reminder can
+        # be due the day before, so today's may already be over.
+        today = schedule_day(sched, now_utc)
+        slot_date = today + timedelta(days=(sched.day_of_week - today.weekday()) % 7)
+        start_utc = occurrence_start_utc(sched, slot_date)
         if start_utc is None:
             log(f"Schedule {sched.id} ({net.name}) has an invalid start_time/timezone — skipping")
             continue
@@ -231,7 +229,7 @@ async def send_due_reminders(db, now_utc: datetime = None) -> int:
             select(NetControlSignup)
             .filter(
                 NetControlSignup.schedule_id == sched.id,
-                NetControlSignup.slot_date == today,
+                NetControlSignup.slot_date == slot_date,
                 NetControlSignup.reminder_sent_at.is_(None),
             )
         )).scalars().all()
@@ -243,7 +241,7 @@ async def send_due_reminders(db, now_utc: datetime = None) -> int:
             if not signup.email and not signup.user_id:
                 continue
             role_label = ROLE_LABELS.get(signup.role, "Net Control")
-            local_time = start_utc.astimezone(ZoneInfo(sched.timezone or "UTC"))
+            local_time = start_utc.astimezone(schedule_zone(sched))
             if signup.email:
                 subject = f"[{net.name}] Reminder: you're {role_label} in {net.reminder_minutes_before} min"
                 greeting = signup.name or signup.callsign

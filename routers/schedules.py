@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
 from models import Net, NetControlSignup, NetSchedule, NetSession, OrganizationMembership, User
+from net_dates import schedule_day
 from routers import helpers
 from routers.deps import get_current_user
 from routers.helpers import _get_editable_net, _get_net_for_role, _get_net_for_user
@@ -115,15 +116,11 @@ class UpcomingSlot(BaseModel):
     signups: list[SignupOut] = []   # empty = fully open
 
 
-def _next_occurrences(day_of_week: int, weeks: int = 8) -> list[date]:
-    """Return the next `weeks` dates (including today if it matches) for a given weekday.
-    Uses the UTC calendar date — matching _duty_labels_for_session's use of
-    session.started_at.date() and send_reminders.py's now_utc.date() — so that
-    signup slot_date, session dates, and reminder-window dates never disagree near
-    midnight in timezones behind UTC (server-local date.today() would drift by a day)."""
-    today = datetime.now(timezone.utc).date()
-    days_ahead = (day_of_week - today.weekday()) % 7
-    first = today + timedelta(days=days_ahead)
+def _next_occurrences(schedule: NetSchedule, weeks: int = 8) -> list[date]:
+    """The schedule's next `weeks` dates, including today if it's today where
+    the net is."""
+    today = schedule_day(schedule, datetime.now(timezone.utc))
+    first = today + timedelta(days=(schedule.day_of_week - today.weekday()) % 7)
     return [first + timedelta(weeks=i) for i in range(weeks)]
 
 
@@ -139,12 +136,17 @@ async def _signup_to_out(s: NetControlSignup, current_user: User, db: AsyncSessi
     )
 
 
-async def _duty_for_date(net_id: int, slot_date: date, db: AsyncSession) -> tuple:
-    """Return (net_control_signup, broadcaster_signup) ORM rows for this net on slot_date,
-    across all of its schedules. A signup with role='both' fills both."""
-    signups = (
-        (await db.execute(select(NetControlSignup).filter(NetControlSignup.net_id == net_id, NetControlSignup.slot_date == slot_date))).scalars().all()
-    )
+async def _duty_at(net_id: int, moment: datetime, db: AsyncSession) -> tuple:
+    """Return (net_control_signup, broadcaster_signup) ORM rows for this net on the day
+    `moment` falls on where the net is, across all of its schedules. A signup with
+    role='both' fills both."""
+    around = moment.astimezone(timezone.utc).date()
+    rows = (await db.execute(
+        select(NetControlSignup, NetSchedule).join(NetSchedule, NetSchedule.id == NetControlSignup.schedule_id)
+        .filter(NetControlSignup.net_id == net_id,
+                NetControlSignup.slot_date.between(around - timedelta(days=1), around + timedelta(days=1)))
+    )).all()
+    signups = [signup for signup, sched in rows if signup.slot_date == schedule_day(sched, moment)]
     nc = next((s for s in signups if s.role in ("net_control", "both")), None)
     bc = next((s for s in signups if s.role in ("broadcaster", "both")), None)
     return nc, bc
@@ -161,9 +163,8 @@ async def _duty_labels_for_session(net: Net, session: NetSession, db: AsyncSessi
     until the net is about to begin. A manual Net Control override (issue #20,
     mainly for offline-entered nets where whoever backfills the log may not be
     who actually ran it) takes the same precedence over the schedule sign-up."""
-    session_date = session.started_at.date()
-    nc, bc = await _duty_for_date(net.id, session_date, db)
-    next_nc, next_bc = await _duty_for_date(net.id, session_date + timedelta(days=7), db)
+    nc, bc = await _duty_at(net.id, session.started_at, db)
+    next_nc, next_bc = await _duty_at(net.id, session.started_at + timedelta(days=7), db)
     operator = (await db.execute(select(User).filter(User.id == session.operator_id))).scalar_one_or_none() if session.operator_id else None
     # On a GMRS net, prefer the operator's separate GMRS callsign (issue #23) over
     # their amateur one, when they have one set — only relevant for the "whoever
@@ -330,7 +331,7 @@ async def upcoming_slots(
     # Gather all upcoming dates across all schedules
     slots: list[UpcomingSlot] = []
     for sched in schedules:
-        for slot_date in _next_occurrences(sched.day_of_week, weeks):
+        for slot_date in _next_occurrences(sched, weeks):
             signup_rows = (await db.execute(select(NetControlSignup).filter(
                 NetControlSignup.schedule_id == sched.id,
                 NetControlSignup.slot_date == slot_date,
