@@ -512,6 +512,8 @@ A club that runs on Odoo can let its members sign in here with the account they 
 - Passwords stay in Odoo. It tells NetControl the person's name, email, call sign and whether they're a current member, directly between the two servers.
 - A lapsed membership doesn't remove anyone; the organization's admins do that.
 
+**Net sign-ups in Odoo:** once connected, members also see the organization's upcoming net dates in their Odoo portal (**My Club → Net sign-ups**) and can take or give up a net control or broadcaster date there. Odoo asks this site each time instead of keeping a copy, so both always show the same list. The same rules apply as here: a net has to be shared with someone before they can see it, and shared with editing (or the Broadcaster role) before they can sign up.
+
 The Odoo has to be reachable over `https://` on the public internet. To try this with one on your own network, set `CLUB_ODOO_ALLOW_PRIVATE=true` in `.env`; don't do that on a site other people's organizations use.
 
 ## Broadcaster Role (Additional Broadcast)

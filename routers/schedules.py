@@ -367,12 +367,19 @@ async def create_signup(net_id: int, data: SignupCreate, current_user: User = De
             raise HTTPException(403, "The broadcaster role can only self-signup for the broadcaster slot")
         if data.assigned_user_id:
             raise HTTPException(403, "Only the net owner can assign other operators")
+    signup = await _add_signup(net, data, current_user, db)
+    return await _signup_to_out(signup, current_user, db)
 
-    # Verify the schedule belongs to this net
+
+async def _add_signup(net: Net, data: SignupCreate, current_user: User, db: AsyncSession) -> NetControlSignup:
+    """Claim a date and send the confirmation. The caller has checked that
+    current_user may take this role on this net; also used by club_api.py."""
+    # Locked, so two people (or NetControl and a club's Odoo) can't both find
+    # the same date free.
     sched = (await db.execute(select(NetSchedule).filter(
         NetSchedule.id == data.schedule_id,
-        NetSchedule.net_id == net_id,
-    ))).scalar_one_or_none()
+        NetSchedule.net_id == net.id,
+    ).with_for_update())).scalar_one_or_none()
     if not sched:
         raise HTTPException(404, "Schedule not found for this net")
 
@@ -425,7 +432,7 @@ async def create_signup(net_id: int, data: SignupCreate, current_user: User = De
 
     signup = NetControlSignup(
         schedule_id=data.schedule_id,
-        net_id=net_id,
+        net_id=net.id,
         slot_date=data.slot_date,
         role=data.role,
         user_id=signup_user_id,
@@ -494,7 +501,7 @@ async def create_signup(net_id: int, data: SignupCreate, current_user: User = De
         except Exception as exc:
             helpers._email_log.warning("Failed to send signup confirmation to %s: %s", signup_email, exc)
 
-    return await _signup_to_out(signup, current_user, db)
+    return signup
 
 
 @router.delete("/signups/{signup_id}", status_code=204)
