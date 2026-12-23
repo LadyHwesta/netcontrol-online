@@ -72,13 +72,13 @@ cd "$(dirname "$0")"
 
 # Read SYSTEMD_SERVICE/GIT_BRANCH from .env without sourcing the whole file —
 # values in there aren't guaranteed to be safe shell syntax.
-SYSTEMD_SERVICE=$(grep -E '^SYSTEMD_SERVICE=' .env 2>/dev/null | tail -1 | cut -d= -f2-)
+SYSTEMD_SERVICE=$(grep -E '^SYSTEMD_SERVICE=' .env 2>/dev/null | tail -1 | cut -d= -f2- || true)
 SYSTEMD_SERVICE="${SYSTEMD_SERVICE:-nettracker}"
 
-GIT_BRANCH=$(grep -E '^GIT_BRANCH=' .env 2>/dev/null | tail -1 | cut -d= -f2-)
+GIT_BRANCH=$(grep -E '^GIT_BRANCH=' .env 2>/dev/null | tail -1 | cut -d= -f2- || true)
 GIT_BRANCH="${GIT_BRANCH:-main}"
 
-DATABASE_URL=$(grep -E '^DATABASE_URL=' .env 2>/dev/null | tail -1 | cut -d= -f2-)
+DATABASE_URL=$(grep -E '^DATABASE_URL=' .env 2>/dev/null | tail -1 | cut -d= -f2- || true)
 
 # --skip-if-unchanged's whole point is to bail before the backup (or
 # anything else) even runs, so this has to come before that section, not
