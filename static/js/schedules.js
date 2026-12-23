@@ -40,7 +40,7 @@ function nextDateForWeekday(dayOfWeek) {
   const daysAhead = (dayOfWeek - todayDow + 7) % 7;
   const d = new Date(today);
   d.setDate(d.getDate() + daysAhead);
-  return d.toISOString().slice(0, 10);
+  return d.toLocaleDateString('en-CA');   // YYYY-MM-DD here, not in UTC
 }
 
 function detectedTimezone() {
@@ -157,7 +157,7 @@ async function loadUpcoming() {
   const broadcastLabel = (net && net.broadcast_label) || t('Broadcaster');
   const isOwner = currentUser && currentNetOwnerId === currentUser.id;
 
-  function roleRow(label, signup, role, slot, dateStr, isPast) {
+  function roleRow(label, signup, role, slot, dateStr) {
     if (signup) {
       const canRemove = signup.is_mine || isOwner;
       return `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -169,12 +169,6 @@ async function loadUpcoming() {
           ${signup.phone ? `<a href="tel:${esc(signup.phone)}" class="text-muted" style="text-decoration:none" title="${esc(t('Call'))} ${esc(signup.callsign)}"> 📞 ${esc(signup.phone)}</a>` : ''}
         </span>
         ${canRemove ? `<button class="btn btn-ghost btn-sm" onclick="removeSignup(${signup.id})">✕</button>` : ''}
-      </div>`;
-    }
-    if (isPast) {
-      return `<div style="display:flex;align-items:center;gap:6px">
-        <span style="font-size:10px;color:var(--text-muted);min-width:70px">${esc(label)}</span>
-        <span class="lookup-notfound">${t('No sign-up')}</span>
       </div>`;
     }
     return `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -190,22 +184,21 @@ async function loadUpcoming() {
     const sched = schedMap[slot.schedule_id] || {};
     const dateObj = new Date(slot.slot_date + 'T00:00:00');
     const dateStr = dateObj.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
-    const isPast  = slot.slot_date < new Date().toISOString().slice(0, 10);
     const showLocal = viewerTz && sched.timezone && viewerTz !== sched.timezone;
     const localStr = showLocal ? zonedTimeToLocalStr(slot.slot_date, sched.start_time, sched.timezone) : null;
 
     const ncSignup = slot.signups.find(s => s.role === 'net_control' || s.role === 'both');
     const bcSignup = slot.signups.find(s => s.role === 'broadcaster' || s.role === 'both');
 
-    let statusHtml = roleRow(t('Net Control'), ncSignup, 'net_control', slot, dateStr, isPast);
+    let statusHtml = roleRow(t('Net Control'), ncSignup, 'net_control', slot, dateStr);
     if (hasBroadcast) {
-      statusHtml += roleRow(broadcastLabel, bcSignup, 'broadcaster', slot, dateStr, isPast);
-      if (!ncSignup && !bcSignup && !isPast) {
+      statusHtml += roleRow(broadcastLabel, bcSignup, 'broadcaster', slot, dateStr);
+      if (!ncSignup && !bcSignup) {
         statusHtml += `<div><button class="btn btn-ghost btn-sm" onclick="openSignupModal(${slot.schedule_id}, '${slot.slot_date}', '${esc(dateStr)}', 'both')">+ ${t('Cover Both Roles')}</button></div>`;
       }
     }
 
-    return `<div class="slot-row${isPast ? '" style="opacity:.5' : ''}">
+    return `<div class="slot-row">
       <span class="slot-date">${dateStr}</span>
       <span class="slot-time text-muted">${esc(sched.start_time || '')} ${esc(sched.timezone || '')}${localStr ? ` (${esc(localStr)} ${t('your time')})` : ''}</span>
       <span class="slot-status" style="display:flex;flex-direction:column;gap:5px">${statusHtml}</span>

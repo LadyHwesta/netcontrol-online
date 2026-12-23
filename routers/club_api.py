@@ -124,7 +124,7 @@ async def club_slots(request: Request, data: MemberRequest, org_id: int = Depend
         return SlotsOut(connected=False)
     nets = await _nets(org_id, user, db)
     schedules = (await db.execute(select(NetSchedule).filter(NetSchedule.net_id.in_(nets)))).scalars().all()
-    dates = {s.id: _next_occurrences(s.day_of_week, WEEKS) for s in schedules}
+    dates = {s.id: _next_occurrences(s, WEEKS) for s in schedules}
     signups: dict[tuple, list[NetControlSignup]] = {}
     if schedules:
         for s in (await db.execute(select(NetControlSignup).filter(
@@ -171,7 +171,7 @@ async def club_sign_up(request: Request, data: SignUpRequest, org_id: int = Depe
         raise HTTPException(404, "Schedule not found")
     if data.role not in roles:
         raise HTTPException(403, "That role isn't open to this member on this net")
-    if data.date not in _next_occurrences(sched.day_of_week, WEEKS):
+    if data.date not in _next_occurrences(sched, WEEKS):
         raise HTTPException(400, "That date isn't on the schedule")
     signup = await _add_signup(net, SignupCreate(
         schedule_id=sched.id, slot_date=data.date, role=data.role, name=user.name, email=user.email,

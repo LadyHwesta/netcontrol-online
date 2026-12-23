@@ -122,7 +122,7 @@ async def my_broadcaster_assignments(weeks: int = 8, current_user: User = Depend
             continue
         schedules = (await db.execute(select(NetSchedule).filter(NetSchedule.net_id == net_id))).scalars().all()
         for sched in schedules:
-            for slot_date in _next_occurrences(sched.day_of_week, weeks):
+            for slot_date in _next_occurrences(sched, weeks):
                 signups = (await db.execute(select(NetControlSignup).filter(
                     NetControlSignup.schedule_id == sched.id, NetControlSignup.slot_date == slot_date,
                 ))).scalars().all()

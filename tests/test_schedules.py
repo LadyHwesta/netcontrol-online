@@ -13,9 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 def _schedule_for_today(client, headers, net_id):
     """Create a weekly schedule matching today's weekday, so `today` is a valid slot_date.
-    Uses the UTC calendar date -- matching the app's own date.today() usage for
-    schedule/session matching (see _next_occurrences in main.py) -- so this stays
-    correct regardless of the test runner's local timezone."""
+    In UTC, like the schedule, whatever the test runner's own time zone."""
     today = datetime.now(timezone.utc).date()
     resp = client.post(f"/nets/{net_id}/schedules", json={
         "day_of_week": today.weekday(),
@@ -363,3 +361,42 @@ class TestDutyDisplay:
         resp = client.get(f"/sessions/{session['id']}", headers=admin_headers)
         assert resp.status_code == 200
         assert resp.json()["next_ncs_callsign"] is None
+
+
+class TestEveningNetWestOfGreenwich:
+    """7:30 PM Tuesday in California is already Wednesday in UTC."""
+
+    TUESDAY = "2026-12-29"
+    EVENING = datetime(2026, 12, 30, 3, 25, tzinfo=timezone.utc)   # 7:25 PM that Tuesday, there
+
+    def _schedule(self, client, headers, net_id):
+        return client.post(f"/nets/{net_id}/schedules", json={
+            "day_of_week": 1, "start_time": "19:30", "timezone": "America/Los_Angeles"}, headers=headers).json()
+
+    def _sign_up(self, client, headers, net_id, sched, day, callsign):
+        resp = client.post(f"/nets/{net_id}/signups", json={"schedule_id": sched["id"], "slot_date": day, "callsign": callsign}, headers=headers)
+        assert resp.status_code == 201, resp.text
+
+    def test_still_listed_that_evening(self, client, admin_headers, net, monkeypatch):
+        import routers.schedules
+        moment = self.EVENING
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return moment.astimezone(tz)
+        monkeypatch.setattr(routers.schedules, "datetime", Clock)
+        self._schedule(client, admin_headers, net["id"])
+        first = lambda: client.get(f"/nets/{net['id']}/upcoming", headers=admin_headers).json()[0]["slot_date"]
+        assert first() == self.TUESDAY
+        moment = datetime(2026, 12, 30, 8, 1, tzinfo=timezone.utc)   # past midnight there
+        assert first() == "2027-01-05"
+
+    def test_whoever_signed_up_is_shown_as_net_control(self, client, admin_headers, net):
+        sched = self._schedule(client, admin_headers, net["id"])
+        self._sign_up(client, admin_headers, net["id"], sched, self.TUESDAY, "K7TUE")
+        self._sign_up(client, admin_headers, net["id"], sched, "2027-01-05", "K7NEXT")
+        s = client.post(f"/nets/{net['id']}/sessions", json={"is_offline": True, "occurred_at": self.EVENING.isoformat()}, headers=admin_headers)
+        assert s.status_code == 201, s.text
+        shown = client.get(f"/sessions/{s.json()['id']}", headers=admin_headers).json()
+        assert (shown["ncs_callsign"], shown["next_ncs_callsign"]) == ("K7TUE", "K7NEXT")
