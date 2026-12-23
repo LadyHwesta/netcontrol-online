@@ -181,6 +181,12 @@
           <div id="join-org-box"></div>
         </div>
 
+        <div class="card" id="club-login-card" style="max-width:600px;margin-bottom:16px;display:none">
+          <h3 style="margin:0 0 8px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="CLUB SIGN-IN">CLUB SIGN-IN</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 8px" data-i18n="Sign in here with the account you use on your club's website, instead of a separate password.">Sign in here with the account you use on your club's website, instead of a separate password.</p>
+          <div id="club-login-list"></div>
+        </div>
+
         <div class="card" style="max-width:600px;margin-bottom:16px">
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="PASSWORD">PASSWORD</h3>
           <div class="form-group">
@@ -261,6 +267,7 @@
   <script src="/static/js/branding.js?v=25"></script>
   <script src="/static/vendor/cropperjs/cropper.min.js?v=1"></script>
   <script src="/static/js/orgs.js?v=1"></script>
+  <script src="/static/js/club-login.js?v=1"></script>
   <script src="/static/js/tokens.js?v=29"></script>
   <script src="/static/js/push.js?v=1"></script>
   <script src="/static/js/pwa.js?v=2"></script>
@@ -286,6 +293,7 @@
       document.getElementById('profile-gmrs-callsign').value = currentUser.gmrs_callsign || '';
       document.getElementById('dapnet-pager-toggle').checked = !!currentUser.has_dapnet_pager;
       loadApiTokens();
+      renderMyClubLogins(document.getElementById('club-login-card'));
       renderJoinOrg(document.getElementById('join-org-box'));
     }
     initPage();

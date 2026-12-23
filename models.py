@@ -228,6 +228,36 @@ class OrganizationMembership(Base):
         return f"<OrganizationMembership org={self.org_id} user={self.user_id} role={self.role}>"
 
 
+class OrganizationOdoo(Base):
+    """An organization's connection to its own Odoo (club_link.py). The key is
+    encrypted with settings_store.encrypt()."""
+    __tablename__ = "organization_odoo"
+
+    org_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True)
+    url = Column(String(300), nullable=False)
+    key = Column(Text, nullable=False)
+    # Let the club's current members straight in; everyone else still waits
+    # for one of the organization's admins.
+    auto_approve = Column(Boolean, default=True, nullable=False)
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False)
+
+
+class ClubLogin(Base):
+    """One person's Odoo account at one organization, tied to their account here."""
+    __tablename__ = "club_logins"
+
+    id = Column(Integer, primary_key=True, index=True)
+    org_id = Column(Integer, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    subject = Column(String(120), nullable=False)   # who they are in that Odoo; never reused there
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("org_id", "subject", name="uq_club_login_org_subject"),
+        UniqueConstraint("org_id", "user_id", name="uq_club_login_org_user"),
+    )
+
+
 class OrganizationMembershipRole(Base):
     """One participant role (issue follow-up) granted to an
     OrganizationMembership, independent of its base 'admin'/'member' role --

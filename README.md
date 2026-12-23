@@ -499,6 +499,21 @@ A Tactical Operator or Broadcaster share is deliberately minimal:
 
 A Net Control Op share keeps every capability it already had — full net configuration, schedule management, assigning either role to someone else — nothing changes there.
 
+## Club Sign-In (Odoo)
+
+A club that runs on Odoo can let its members sign in here with the account they already have there, portal accounts included. Each organization connects its own Odoo; the others aren't affected.
+
+1. In Odoo, install [`club_netcontrol`](https://github.com/LadyHwesta/odoo-addons), enter this site's address under **Settings → Amateur Radio Club**, save, and copy the connection key.
+2. Here, as the organization's admin: **Admin → Organization → Club Sign-In (Odoo)**. Enter the Odoo's address and the key.
+
+- **Current members** get in right away with Net Control Op access, unless the organization turns that off. Anyone else waits for one of its admins.
+- **Someone who already has an account here** (same call sign or email) enters its password once, or connects from **⚙️ Account**. An Odoo can't get into an account that isn't connected to it.
+- **System admins** can't use it; they always sign in with their password here.
+- Passwords stay in Odoo. It tells NetControl the person's name, email, call sign and whether they're a current member, directly between the two servers.
+- A lapsed membership doesn't remove anyone; the organization's admins do that.
+
+The Odoo has to be reachable over `https://` on the public internet. To try this with one on your own network, set `CLUB_ODOO_ALLOW_PRIVATE=true` in `.env`; don't do that on a site other people's organizations use.
+
 ## Broadcaster Role (Additional Broadcast)
 
 Some nets carry a second segment alongside net control — for example, a member reading the latest **Amateur Radio Newsline** bulletin. Enable **Additional Broadcast** in the net's Edit form and give it a name (e.g. "Amateur Radio Newsline"); this adds a **Broadcaster** role to that net's Schedule sign-ups, separate from Net Control.

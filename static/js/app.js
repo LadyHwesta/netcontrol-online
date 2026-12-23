@@ -105,7 +105,8 @@ if (window._resetpwToken) {
 }
 
 // Auto-login if token stored
-if (token && !window._setpwToken && !window._resetpwToken) {
+const clubReturn = handleClubReturn();
+if (token && !window._setpwToken && !window._resetpwToken && !clubReturn) {
   enterApp();
 } else {
   loadLoginMessage();      // fire-and-forget; non-blocking — staying on the login screen
@@ -115,6 +116,7 @@ if (token && !window._setpwToken && !window._resetpwToken) {
 // Bot protection: Turnstile / reCAPTCHA / ALTCHA (issue #1 follow-up) —
 // no-op if CAPTCHA_PROVIDER isn't configured.
 initCaptcha();
+initClubLogin();            // fire-and-forget, non-blocking
 initForgotPasswordLink();   // issue follow-up; fire-and-forget, non-blocking
 
 // Enter to submit login

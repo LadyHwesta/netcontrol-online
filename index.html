@@ -97,10 +97,14 @@
         </p>
         <div id="login-captcha" style="display:none;margin-bottom:14px"></div>
         <button class="btn btn-primary" style="width:100%" onclick="doLogin()" data-i18n="Sign In">Sign In</button>
+        <div id="club-login" style="display:none"></div>
         <p style="margin:14px 0 0;font-size:12px;color:var(--text-muted);text-align:center">
           New here? Check <strong>Help → Changelog</strong> after logging in to see what's new.
         </p>
       </div>
+
+      <!-- First club sign-in of someone who already has an account; filled in by club-login.js -->
+      <div id="tab-clublink" style="display:none"></div>
 
       <!-- Forgot Password (issue follow-up) — request a reset link -->
       <div id="tab-forgotpassword" style="display:none">
@@ -1680,7 +1684,8 @@
   <script src="/static/js/checkins.js?v=48"></script>
   <script src="/static/js/history.js?v=23"></script>
   <script src="/static/js/orgs.js?v=1"></script>
-  <script src="/static/js/admin.js?v=54"></script>
+  <script src="/static/js/club-login.js?v=1"></script>
+  <script src="/static/js/admin.js?v=55"></script>
   <script src="/static/js/schedules.js?v=24"></script>
   <script src="/static/js/tokens.js?v=29"></script>
   <script src="/static/js/dmr.js?v=21"></script>
@@ -1689,7 +1694,7 @@
   <script src="/static/vendor/leaflet/leaflet.js?v=1"></script>
   <script src="/static/js/aprs-map.js?v=41"></script>
   <script src="/static/js/evac-zone-map.js?v=2"></script>
-  <script src="/static/js/app.js?v=28"></script>
+  <script src="/static/js/app.js?v=29"></script>
   <script src="/static/js/pwa.js?v=2"></script>
 </body>
 </html>

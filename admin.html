@@ -180,6 +180,28 @@
           </div>
         </div>
 
+        <div class="card" style="margin-bottom:16px;max-width:600px">
+          <h3 style="margin:0 0 8px;font-size:14px;color:var(--text-muted)" data-i18n="CLUB SIGN-IN (ODOO)">CLUB SIGN-IN (ODOO)</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 12px" data-i18n="If your club runs on Odoo, members can sign in here with the account they have there. Portal accounts are enough. Your Odoo needs the NetControl app for clubs; the connection key is in its Settings, under Amateur Radio Club.">If your club runs on Odoo, members can sign in here with the account they have there. Portal accounts are enough. Your Odoo needs the NetControl app for clubs; the connection key is in its Settings, under Amateur Radio Club.</p>
+          <p id="org-odoo-status" style="font-size:13px;margin:0 0 12px"></p>
+          <div class="form-group">
+            <label for="org-odoo-url" data-i18n="Your Odoo's address">Your Odoo's address</label>
+            <input class="form-control" id="org-odoo-url" type="url" placeholder="https://members.example.org" />
+          </div>
+          <div class="form-group">
+            <label for="org-odoo-key" data-i18n="Connection key">Connection key</label>
+            <input class="form-control mono" id="org-odoo-key" type="password" autocomplete="new-password" />
+          </div>
+          <div class="form-group">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+              <input type="checkbox" id="org-odoo-auto" style="width:auto" checked /> <span data-i18n="Let current members in without approval">Let current members in without approval</span>
+            </label>
+            <div class="text-muted" style="font-size:11px;margin-top:4px" data-i18n="They can run nets, but not change this organization. Anyone else who signs in waits for you to approve them.">They can run nets, but not change this organization. Anyone else who signs in waits for you to approve them.</div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="saveOrgOdoo(this)" data-i18n="Connect">Connect</button>
+          <button class="btn btn-ghost btn-sm" id="org-odoo-remove" onclick="removeOrgOdoo()" style="display:none" data-i18n="Disconnect">Disconnect</button>
+        </div>
+
       </div><!-- /admin-panel-org -->
 
       <!-- ── Operators panel (people/net ownership) ──────────────── -->
@@ -317,7 +339,8 @@
 <script src="/static/js/theme.js?v=1"></script>
 <script src="/static/js/i18n.js?v=4"></script>
 <script src="/static/js/branding.js?v=25"></script>
-<script src="/static/js/admin.js?v=54"></script>
+<script src="/static/js/club-login.js?v=1"></script>
+<script src="/static/js/admin.js?v=55"></script>
 <script src="/static/js/pwa.js?v=2"></script>
 <script>
   // This page runs ONE organization, the one you're working as. Running the
@@ -353,6 +376,7 @@
     syncLangFromUser(currentUser);   // fire-and-forget; non-blocking
 
     loadOrgEditForm();
+    loadOrgOdoo();
     loadOrgActivityPubStatus();
     loadOrgOperators();
     loadOrgNets();
