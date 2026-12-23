@@ -180,18 +180,27 @@ def load_pages(data: bytes) -> list:
     return [_shrink(cv2, image)]
 
 
+def _fill_streaks(cv2, np, image, size: int):
+    """Closes thin white lines through black areas, which a printer with a
+    clogged nozzle leaves in the corner squares and the code."""
+    return cv2.morphologyEx(image, cv2.MORPH_OPEN, np.ones((size, size), np.uint8))
+
+
 def _straighten(cv2, np, image):
     detector = cv2.aruco.ArucoDetector(cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50))
-    corners, ids, _ = detector.detectMarkers(image)
     source, target = [], []
     seen = set()
-    for quad, n in zip(corners, ids.flatten() if ids is not None else []):
-        if n > 3 or n in seen:
-            continue
-        seen.add(int(n))
-        x, y = MARK_AT[n]
-        source += quad.reshape(4, 2).tolist()
-        target += [(x, y), (x + MARK, y), (x + MARK, y + MARK), (x, y + MARK)]
+    for streak in (0, 5, 9):       # as it is, then with streaks filled in
+        corners, ids, _ = detector.detectMarkers(_fill_streaks(cv2, np, image, streak) if streak else image)
+        for quad, n in zip(corners, ids.flatten() if ids is not None else []):
+            if n > 3 or n in seen:
+                continue
+            seen.add(int(n))
+            x, y = MARK_AT[n]
+            source += quad.reshape(4, 2).tolist()
+            target += [(x, y), (x + MARK, y), (x + MARK, y + MARK), (x, y + MARK)]
+        if len(seen) == 4:
+            break
     if len(seen) < 3:
         raise SheetError("doesn't show the corner squares clearly. Retake it with the whole page in view")
     matrix, _ = cv2.findHomography(np.float32(source), np.float32(target) * SCALE)
@@ -200,13 +209,44 @@ def _straighten(cv2, np, image):
     return cv2.warpPerspective(image, matrix, (WIDTH * SCALE, HEIGHT * SCALE), borderValue=255)
 
 
-def _which_page(cv2, flat, image):
+def _redrawn_codes(cv2, np, flat):
+    """The code drawn again from the average shade of each of its squares, for
+    when streaks or blur hide its shape. Closest match in position first."""
+    size, slack = QR_SIZE * SCALE, 12
+    area = cv2.copyMakeBorder(flat, slack, slack, slack, slack, cv2.BORDER_CONSTANT, value=255)
+    x, y = QR_AT[0] * SCALE, QR_AT[1] * SCALE
+    area = area[y:y + size + 2 * slack, x:x + size + 2 * slack]
+    finder = np.ones((7, 7), np.float32)
+    finder[1:6, 1:6] = -1
+    finder[2:5, 2:5] = 1
+    tries = []
+    for n in (21, 25):             # squares across; longer codes than ours aren't printed
+        cell = size / (n + 4)
+        shades = cv2.blur(area, (int(cell * .7) | 1, int(cell) | 1)).astype(np.float32)
+        middle = ((np.arange(n) + 2.5) * cell).astype(int)
+        for dy in range(0, 2 * slack + 1, 2):
+            for dx in range(0, 2 * slack + 1, 2):
+                squares = shades[np.ix_(middle + dy, middle + dx)]
+                corners = (squares[:7, :7], squares[:7, -7:], squares[-7:, :7])
+                tries.append((sum(float((c * finder).sum()) for c in corners), len(tries), squares))
+    for _, _, squares in sorted(tries, key=lambda t: t[:2])[:6]:
+        dark = cv2.threshold(squares.astype(np.uint8), 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)[1]
+        yield cv2.resize(np.pad(dark, 4, constant_values=255), None, fx=8, fy=8, interpolation=cv2.INTER_NEAREST)
+
+
+def _which_page(cv2, np, flat, image):
     x, y = QR_AT[0] * SCALE, QR_AT[1] * SCALE
     size = QR_SIZE * SCALE
     crop = cv2.copyMakeBorder(flat[y:y + size, x:x + size], 40, 40, 40, 40, cv2.BORDER_CONSTANT, value=255)
     sharp = cv2.threshold(cv2.GaussianBlur(crop, (5, 5), 0), 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)[1]
     reader = cv2.QRCodeDetector()
-    for candidate in (crop, sharp, cv2.resize(crop, None, fx=2, fy=2), cv2.resize(sharp, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA), image):
+
+    def candidates():
+        yield from (crop, sharp, cv2.resize(crop, None, fx=2, fy=2),
+                    cv2.resize(sharp, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA), image)
+        yield from _redrawn_codes(cv2, np, flat)
+
+    for candidate in candidates():
         try:
             text = reader.detectAndDecode(candidate)[0]
         except cv2.error:
@@ -232,7 +272,7 @@ class ReadPage:
         self.cv2, self.np = _cv2(), np
         cv2 = self.cv2
         self.flat = _straighten(cv2, np, image)
-        self.code, self.number = _which_page(cv2, self.flat, image)
+        self.code, self.number = _which_page(cv2, np, self.flat, image)
         # Dark compared with what's around it, so a shadow doesn't count as ink.
         self.ink = cv2.adaptiveThreshold(cv2.GaussianBlur(self.flat, (3, 3), 0), 1, cv2.ADAPTIVE_THRESH_MEAN_C, cv2.THRESH_BINARY_INV, 61, 18)
         # The same without ruled lines, which bend into the cells on a curled page.

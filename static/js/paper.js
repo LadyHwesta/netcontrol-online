@@ -208,14 +208,18 @@ function openPaperScan() {
   paperModal('paper-scan-modal', `📷 ${t('Scan a Paper Roster')}`, `
     <p style="margin:0 0 12px;font-size:13px;line-height:1.5">${t('Take a photo of each page of a roster printed from NetControl, or choose a scan of it. Lay the page flat, with all four corner squares in the picture.')}</p>
     <input type="file" id="paper-scan-files" class="form-control" accept="image/jpeg,image/png,application/pdf" multiple aria-label="${t('Photos or scans')}" />
-    <p class="text-muted" style="font-size:12px;margin:10px 0 0">${t('Nothing is saved until you have checked it. The pictures are not kept.')}</p>`,
+    <p class="text-muted" style="font-size:12px;margin:10px 0 0">${t('Nothing is saved until you have checked it. The pictures are not kept.')}</p>
+    <p id="paper-scan-error" role="alert" style="margin:10px 0 0;font-size:14px;line-height:1.5;color:var(--lc-red);overflow-wrap:anywhere"></p>`,
     `<button class="btn btn-ghost" onclick="closePaperModal('paper-scan-modal')">${t('Cancel')}</button>
      <button class="btn btn-primary" onclick="readPaperScan(this)">${t('Read')}</button>`);
 }
 
 async function readPaperScan(btn) {
   const files = document.getElementById('paper-scan-files').files;
-  if (!files.length) return toast(t('Choose a photo or scan first'), 'error');
+  // Stays in the window: these say what to do about it, which takes longer to read than a toast lasts.
+  const problem = text => { const el = document.getElementById('paper-scan-error'); if (el) el.textContent = text; };
+  if (!files.length) return problem(t('Choose a photo or scan first'));
+  problem('');
   const body = new FormData();
   for (const f of files) body.append('files', f);
   btnLoading(btn, true);
@@ -227,7 +231,7 @@ async function readPaperScan(btn) {
     closePaperModal('paper-scan-modal');
     showScanReview(result);
   } catch (e) {
-    toast(e.message, 'error');
+    problem(e.message);
     btnLoading(btn, false);
   }
 }

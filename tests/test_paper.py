@@ -15,7 +15,7 @@ from models import PaperRoster
 PX = 10   # pixels per mm in the pictures these tests make
 
 
-def picture(code, page, stations, blank_rows, ticks=(), writing=(), tilt=0, marks=4):
+def picture(code, page, stations, blank_rows, ticks=(), writing=(), tilt=0, marks=4, streaks=False):
     """A photo of a filled-in page, drawn from the same measurements as the
     SVG. ticks: (line, "in" | "traffic"); writing: (line, x)."""
     import segno
@@ -33,6 +33,9 @@ def picture(code, page, stations, blank_rows, ticks=(), writing=(), tilt=0, mark
         if kind in ("station", "blank"):
             for x in (S.IN_X, S.TRAFFIC_X):
                 cv2.rectangle(img, (int(x * PX), int((y + 1.5) * PX)), (int((x + S.BOX) * PX), int((y + 6.5) * PX)), 0, 4)
+    if streaks:      # a clogged nozzle: thin white lines across everything printed
+        for y in range(3, img.shape[0], 14):
+            img[y:y + 3] = 255
     for line, which in ticks:
         x, y = (S.IN_X if which == "in" else S.TRAFFIC_X), S.TOP + line * S.ROW + 1.5
         cv2.polylines(img, [np.int32([((x + 1) * PX, (y + 2.5) * PX), ((x + 2) * PX, (y + 4) * PX), ((x + 5.5) * PX, (y - .5) * PX)])], False, 40, 5)
@@ -153,6 +156,16 @@ class TestScan:
         assert scan(client, admin_headers, sid, picture(code, 1, STATIONS, 12, marks=3)).status_code == 200
         resp = scan(client, admin_headers, sid, picture(code, 1, STATIONS, 12, marks=2))
         assert resp.status_code == 400 and "corner squares" in resp.json()["detail"]
+
+    def test_streaky_printing_is_read(self, client, admin_headers, printed):
+        code, session_id = printed
+        streaky = picture(code, 1, STATIONS, 12, ticks=[(1, "in")], streaks=True)
+        dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+        found = cv2.aruco.ArucoDetector(dictionary).detectMarkers(cv2.imdecode(np.frombuffer(streaky, np.uint8), 0))[1]
+        assert found is None or len(found) < 3      # or this tests nothing
+        resp = scan(client, admin_headers, session_id, streaky)
+        assert resp.status_code == 200, resp.text
+        assert [(x["callsign"], x["checked_in"], x["unsure"]) for x in resp.json()["lines"]] == [("K7ABC", False, False), ("W1AW", True, False)]
 
     def test_one_bad_file_does_not_stop_the_rest(self, client, admin_headers, printed):
         code, sid = printed
