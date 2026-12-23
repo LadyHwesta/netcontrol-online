@@ -107,7 +107,10 @@ function paperScriptHtml(net, duty) {
   const vars = scriptVarsForSession({ ...duty, broadcast_label: net.broadcast_label });
   const text = escapeHtml(net.script).replace(/\{\{\s*(\w+)\s*\}\}/g,
     (match, key) => (key in vars ? escapeHtml(vars[key] || PAPER_BLANK) : match));
-  return scriptBlockFormat(text);
+  // Headings, rules and lists have their own spacing; the line breaks around
+  // them would double it on paper.
+  return scriptBlockFormat(text)
+    .replace(/(<\/div>|<hr[^>]*>|<ul[^>]*>|<\/li>|<\/ul>)\n/g, '$1').replace(/\n(<div|<hr|<ul)/g, '$1');
 }
 
 async function printPaper(btn) {
