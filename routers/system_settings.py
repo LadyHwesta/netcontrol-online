@@ -28,6 +28,19 @@ router = APIRouter()
 log = logging.getLogger("ham_net_tracker.settings")
 
 
+def _is_demo() -> bool:
+    return os.getenv("DEMO_INSTANCE", "").strip().lower() in ("true", "1", "yes")
+
+
+async def require_settings_admin(admin: User = Depends(require_admin)) -> User:
+    """For everything here except reading. A demo's admin sign-in is public,
+    and these settings reach outside the app (mail servers) or can lock
+    everyone else out (bot protection)."""
+    if _is_demo():
+        raise HTTPException(403, "These settings can't be changed on a demo site.")
+    return admin
+
+
 class SettingOut(BaseModel):
     key: str
     group: str
@@ -60,6 +73,9 @@ def _notices(rows: list[dict]) -> list[Notice]:
     def add(group, level, message):
         out.append(Notice(group=group, level=level, message=message))
 
+    if _is_demo():
+        return [Notice(group=g, level="info", message="This is a demo site, so these settings can't be changed.")
+                for g in ("site", "email", "captcha", "push", "netrepo")]
     if os.getenv("SECRET_KEY", settings_store.DEFAULT_SECRET_KEY) in settings_store.PLACEHOLDER_SECRET_KEYS:
         add("site", "warning", "SECRET_KEY in .env is still the published example, so anyone could sign in as anyone. "
             "Set a long random value and restart.")
@@ -128,7 +144,7 @@ def _check_captcha_secret(url: str, secret: str, name: str) -> None:
 
 
 @router.put("/admin/settings", response_model=SettingsOut)
-async def update_settings(data: SettingsUpdate, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+async def update_settings(data: SettingsUpdate, admin: User = Depends(require_settings_admin), db: AsyncSession = Depends(get_db)):
     """Save any number of settings. An empty secret means "keep it"."""
     values = dict(data.values)
     for key in values:
@@ -168,7 +184,7 @@ class SecretClear(BaseModel):
 
 
 @router.post("/admin/settings/clear-secret", response_model=SettingsOut)
-async def clear_secret(data: SecretClear, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+async def clear_secret(data: SecretClear, admin: User = Depends(require_settings_admin), db: AsyncSession = Depends(get_db)):
     """Forget a password or key saved here. If .env has one, that one is used again."""
     setting = settings_store.BY_KEY.get(data.key)
     if setting is None or setting.hidden or not setting.secret:
@@ -187,7 +203,7 @@ class TestEmailResult(BaseModel):
 
 
 @router.post("/admin/settings/test-email", response_model=TestEmailResult)
-def send_test_email(admin: User = Depends(require_admin)):
+def send_test_email(admin: User = Depends(require_settings_admin)):
     """Sends one email to the caller and says exactly what the mail server
     answered if it fails, which send_email() only writes to the log."""
     if not helpers._smtp_configured():
@@ -219,7 +235,7 @@ class PushKeysRequest(BaseModel):
 
 
 @router.post("/admin/settings/push-keys", response_model=SettingsOut)
-async def create_push_keys(data: Optional[PushKeysRequest] = None, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+async def create_push_keys(data: Optional[PushKeysRequest] = None, admin: User = Depends(require_settings_admin), db: AsyncSession = Depends(get_db)):
     """Makes the key pair browsers need for notifications."""
     if settings_store.current("VAPID_PRIVATE_KEY") and not (data and data.replace):
         raise HTTPException(409, "There are already keys. Replacing them stops notifications for everyone until they turn them on again.")

@@ -171,3 +171,17 @@ class TestTools:
         import send_reminders
         _put(client, admin_headers, SMTP_HOST="mail.example.com")
         assert send_reminders.SMTP_HOST == "mail.example.com"
+
+
+class TestDemoSite:
+    def test_public_demo_admin_can_look_but_not_change(self, client, admin_headers, monkeypatch):
+        """Everyone knows a demo's admin password."""
+        monkeypatch.setenv("DEMO_INSTANCE", "true")
+        assert client.get("/admin/settings", headers=admin_headers).status_code == 200
+        for method, path, body in [
+            ("PUT", "/admin/settings", {"values": {"SMTP_HOST": "10.0.0.1"}}),
+            ("POST", "/admin/settings/clear-secret", {"key": "SMTP_PASSWORD"}),
+            ("POST", "/admin/settings/test-email", None),
+            ("POST", "/admin/settings/push-keys", {"replace": True}),
+        ]:
+            assert client.request(method, path, json=body, headers=admin_headers).status_code == 403, path
