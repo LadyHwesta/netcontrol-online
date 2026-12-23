@@ -70,7 +70,7 @@ const PRECACHE_URLS = [
   '/assignments',
   '/fediverse',
   '/static/offline.html',
-  '/static/app.css?v=38',
+  '/static/app.css?v=39',
   '/static/vendor/leaflet/leaflet.css?v=1',
   '/static/vendor/cropperjs/cropper.min.css?v=1',
   '/static/vendor/cropperjs/cropper.min.js?v=1',

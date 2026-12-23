@@ -581,7 +581,7 @@
        itself scrolls (not #content). An overflow value here would still claim the
        "nearest scrolling ancestor" role for position:sticky descendants without ever
        actually scrolling, silently breaking sticky headers inside #content. */
-    #content { flex: 1; padding: 24px; }
+    #content { flex: 1; min-width: 0; padding: 24px; }
 
     /* ===== CARDS ===== */
     .card {
