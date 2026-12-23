@@ -57,7 +57,7 @@
 // silently ungated by app-shell caching and unavailable offline. Bumping a
 // shared file's version anywhere means bumping it in this list AND in every
 // one of the five precached pages' own tags, all to the same number.
-const CACHE_NAME = 'netcontrol-online-shell-v124';
+const CACHE_NAME = 'netcontrol-online-shell-v125';
 
 const PRECACHE_URLS = [
   '/',
