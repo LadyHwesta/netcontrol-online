@@ -138,7 +138,7 @@ def test_report_once_ended(client, club, net):
     assert [r["id"] for r in _reports(client)] == [sid]
     report, = _reports(client, [sid])
     assert (report["net"], report["title"], report["is_activation"]) == ("Weekly", "Holiday edition", False)
-    assert report["ncs_callsign"] and report["ended_at"]
+    assert report["ncs_callsign"] and report["ended_at"] and report["timezone"] == "America/Los_Angeles"
     assert [(c["callsign"], c["name"], c["comments"], c["has_traffic"], c["is_first"]) for c in report["checkins"]] == [
         ("W7PAT", "Ann", "mobile", True, True), ("K7ABC", "Ann", "mobile", False, True)]
 
@@ -174,3 +174,36 @@ def test_activation_report_leaves_out_what_was_said(client, club):
 
 def test_report_request_size_is_limited(client, club):
     assert client.post("/club/the-club/reports/details", json={"ids": list(range(51))}, headers=KEY).status_code == 422
+
+
+def test_which_nets_are_reported_is_configurable(client, club, net):
+    """The organization's setting, then the net's own."""
+    sid = _run(client, club[1], net[0], "W7PAT")      # not shared with anyone
+    seen = lambda: [r["id"] for r in _reports(client)]
+
+    def org(value):
+        resp = client.put(f"/orgs/{club[0]}/odoo", json={"url": "https://club.example.org", "report_nets": value}, headers=club[1])
+        assert resp.status_code == 200 and resp.json()["report_nets"] == (value or resp.json()["report_nets"])
+
+    def own(value):
+        body = {"name": "Weekly", "is_ares": False}
+        if value:
+            body["odoo_reports"] = value
+        return client.put(f"/nets/{net[0]}", json=body, headers=club[1]).json()["odoo_reports"]
+
+    assert seen() == []
+    org("all")
+    assert seen() == [sid]
+    assert own("never") == "never" and seen() == []
+    assert own(None) == "never"             # a page from before this setting
+    org("chosen")
+    assert own("default") == "default" and seen() == []
+    _share(client, club, net)
+    assert seen() == []
+    assert own("always") == "always" and seen() == [sid]
+    own("default")
+    org("shared")
+    assert seen() == [sid]
+    org(None)
+    assert client.get(f"/orgs/{club[0]}/odoo", headers=club[1]).json()["report_nets"] == "shared"
+    assert client.put(f"/nets/{net[0]}", json={"name": "W", "is_ares": False, "odoo_reports": "x"}, headers=club[1]).status_code == 422

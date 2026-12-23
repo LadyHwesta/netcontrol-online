@@ -23,7 +23,7 @@ import logging
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Literal, Optional
 from urllib.parse import urlencode, urlsplit
 
 import jwt
@@ -338,6 +338,7 @@ async def link(request: Request, response: Response, data: LinkRequest, db: Asyn
 class MyClubOut(ClubOut):
     org_id: int
     connected: bool
+    report_nets: str    # for the net form
 
 
 @router.get("/auth/odoo/mine", response_model=list[MyClubOut])
@@ -346,12 +347,12 @@ async def my_clubs(user: User = Depends(get_current_user), db: AsyncSession = De
     if user.is_admin:
         return []
     rows = (await db.execute(
-        select(Organization, ClubLogin.id).join(OrganizationOdoo, OrganizationOdoo.org_id == Organization.id)
+        select(Organization, ClubLogin.id, OrganizationOdoo.report_nets).join(OrganizationOdoo, OrganizationOdoo.org_id == Organization.id)
         .join(OrganizationMembership, (OrganizationMembership.org_id == Organization.id) & (OrganizationMembership.user_id == user.id))
         .outerjoin(ClubLogin, (ClubLogin.org_id == Organization.id) & (ClubLogin.user_id == user.id))
         .order_by(Organization.name)
     )).all()
-    return [MyClubOut(org_id=o.id, slug=o.slug, name=o.name, connected=login is not None) for o, login in rows]
+    return [MyClubOut(org_id=o.id, slug=o.slug, name=o.name, connected=login is not None, report_nets=reports) for o, login, reports in rows]
 
 
 @router.delete("/auth/odoo/mine/{org_id}", status_code=204)
@@ -368,6 +369,7 @@ class OrgOdooOut(BaseModel):
     connected: bool
     url: Optional[str] = None
     auto_approve: bool = True
+    report_nets: str = "shared"
     people: int = 0
 
 
@@ -375,6 +377,7 @@ class OrgOdooUpdate(BaseModel):
     url: str
     key: Optional[str] = None      # empty keeps the saved one
     auto_approve: bool = True
+    report_nets: Optional[Literal["shared", "all", "chosen"]] = None    # None keeps it
 
 
 @router.get("/orgs/{org_id}/odoo", response_model=OrgOdooOut)
@@ -383,7 +386,7 @@ async def get_org_odoo(org_id: int, admin: User = Depends(require_org_admin), db
     if not odoo:
         return OrgOdooOut(connected=False)
     people = (await db.execute(select(func.count(ClubLogin.id)).filter(ClubLogin.org_id == org_id))).scalar()
-    return OrgOdooOut(connected=True, url=odoo.url, auto_approve=odoo.auto_approve, people=people)
+    return OrgOdooOut(connected=True, url=odoo.url, auto_approve=odoo.auto_approve, report_nets=odoo.report_nets, people=people)
 
 
 @router.put("/orgs/{org_id}/odoo", response_model=OrgOdooOut)
@@ -398,7 +401,8 @@ async def save_org_odoo(request: Request, org_id: int, data: OrgOdooUpdate, admi
         moved = odoo is not None and odoo.url != url
         if not key and (odoo is None or moved):
             raise club_link.ClubLinkError("Enter the connection key from that Odoo's settings")
-        fresh = OrganizationOdoo(org_id=org_id, url=url, key=settings_store.encrypt(key) if key else odoo.key, auto_approve=data.auto_approve)
+        fresh = OrganizationOdoo(org_id=org_id, url=url, key=settings_store.encrypt(key) if key else odoo.key, auto_approve=data.auto_approve,
+                                 report_nets=data.report_nets or (odoo.report_nets if odoo else "shared"))
         org = await db.get(Organization, org_id)
         answer = await _call(fresh, "/netcontrol/api/check", {"club": org.slug})   # so that Odoo can link straight to the sign-in
         here = _public_base_url(request).rstrip("/")
@@ -410,7 +414,7 @@ async def save_org_odoo(request: Request, org_id: int, data: OrgOdooUpdate, admi
     if moved:
         await db.execute(delete(ClubLogin).where(ClubLogin.org_id == org_id))
     if odoo:
-        odoo.url, odoo.key, odoo.auto_approve = fresh.url, fresh.key, fresh.auto_approve
+        odoo.url, odoo.key, odoo.auto_approve, odoo.report_nets = fresh.url, fresh.key, fresh.auto_approve, fresh.report_nets
     else:
         db.add(fresh)
     await db.commit()

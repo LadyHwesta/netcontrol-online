@@ -126,6 +126,22 @@ async function renderMyClubLogins(card) {
   });
 }
 
+// ---- Net form ----
+async function showNetOdooReports(value) {
+  const box = document.getElementById('net-odoo-section');
+  document.getElementById('net-odoo-reports').value = value;
+  box.style.display = 'none';
+  let club;
+  try { club = (await apiFetch('/auth/odoo/mine')).find(c => c.org_id === currentUser.current_org_id); } catch { return; }
+  if (!club) return;
+  document.getElementById('net-odoo-default').textContent = {
+    shared: t("As the organization set it: only if shared with everyone"),
+    all: t("As the organization set it: sent"),
+    chosen: t("As the organization set it: not sent"),
+  }[club.report_nets];
+  box.style.display = '';
+}
+
 // ---- Admin page ----
 async function loadOrgOdoo() {
   const orgId = currentUser.current_org_id;
@@ -135,6 +151,7 @@ async function loadOrgOdoo() {
   document.getElementById('org-odoo-key').value = '';
   document.getElementById('org-odoo-key').placeholder = data.connected ? t('Saved. Leave empty to keep it.') : '';
   document.getElementById('org-odoo-auto').checked = data.auto_approve;
+  document.getElementById('org-odoo-reports').value = data.report_nets;
   document.getElementById('org-odoo-status').textContent = data.connected ? `✓ ${t('Connected.')} ${t('People using it:')} ${data.people}` : t('Not connected.');
   document.getElementById('org-odoo-remove').style.display = data.connected ? '' : 'none';
 }
@@ -146,6 +163,7 @@ async function saveOrgOdoo(btn) {
       url: document.getElementById('org-odoo-url').value.trim(),
       key: document.getElementById('org-odoo-key').value.trim() || null,
       auto_approve: document.getElementById('org-odoo-auto').checked,
+      report_nets: document.getElementById('org-odoo-reports').value,
     }) });
     toast(t('Connected'), 'success');
     await loadOrgOdoo();

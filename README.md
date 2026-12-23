@@ -514,7 +514,7 @@ A club that runs on Odoo can let its members sign in here with the account they 
 
 **Net sign-ups in Odoo:** once connected, members also see the organization's upcoming net dates in their Odoo portal (**My Club → Net sign-ups**) and can take or give up a net control or broadcaster date there. Odoo asks this site each time instead of keeping a copy, so both always show the same list. The same rules apply as here: a net has to be shared with someone before they can see it, and shared with editing (or the Broadcaster role) before they can sign up.
 
-**Net reports in Odoo:** Odoo also fetches a report of each finished net: who ran it, when, and its check-ins. It keeps a copy so the club can count check-ins by member. Only nets shared with everyone in the organization are included. An activation's report leaves out its notes, comments, zones, positions and traffic.
+**Net reports in Odoo:** Odoo also fetches a report of each finished net: who ran it, when, and its check-ins. It keeps a copy so the club can count check-ins by member. The organization's admin chooses which nets, under **Admin → Organization → Club Sign-In (Odoo)**: those shared with everyone in the organization (the default), all of them, or only chosen ones. Each net can override that with **Reports in your club's Odoo** in its own settings. An activation's report leaves out its notes, comments, zones, positions and traffic.
 
 The Odoo has to be reachable over `https://` on the public internet. To try this with one on your own network, set `CLUB_ODOO_ALLOW_PRIVATE=true` in `.env`; don't do that on a site other people's organizations use.
 

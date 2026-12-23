@@ -77,6 +77,7 @@ function showNetForm() {
   document.getElementById('net-reminder-minutes').value = '';
   onReminderToggle();
   document.getElementById('net-public-listed').checked = false;
+  showNetOdooReports('default');
   document.getElementById('net-band').value = '';
   document.getElementById('net-mode').value = '';
   document.getElementById('net-ctcss-tone').value = '';
@@ -290,6 +291,7 @@ async function editNet(id) {
   document.getElementById('net-public-listed').checked = !!n.public_listed;
   document.getElementById('net-activitypub-announce').checked = !!n.activitypub_announce;
   document.getElementById('net-activitypub-hashtags').value = n.activitypub_hashtags || '';
+  showNetOdooReports(n.odoo_reports);
   document.getElementById('net-band').value = n.band || '';
   document.getElementById('net-mode').value = n.mode || '';
   document.getElementById('net-ctcss-tone').value = n.ctcss_tone || '';
@@ -345,6 +347,7 @@ async function saveNet() {
   const reminder_minutes_before = reminder_enabled ? (parseInt(reminderMinutesRaw, 10) || 30) : null;
   const public_listed = document.getElementById('net-public-listed').checked;
   const activitypub_announce = document.getElementById('net-activitypub-announce').checked;
+  const odoo_reports = document.getElementById('net-odoo-reports').value;
   const activitypub_hashtags = document.getElementById('net-activitypub-hashtags').value.trim() || null;
   const band = document.getElementById('net-band').value.trim() || null;
   const mode = document.getElementById('net-mode').value.trim() || null;
@@ -356,7 +359,7 @@ async function saveNet() {
   if (!name) return toast(t('Net name is required'), 'error');
   try {
     if (editNetId) {
-      await apiFetch(`/nets/${editNetId}`, { method: 'PUT', body: JSON.stringify({ name, frequency, dmr_talkgroup, description, script, net_type, is_ares, has_broadcast, broadcast_label, reminder_enabled, reminder_minutes_before, public_listed, activitypub_announce, activitypub_hashtags, aprs_map_enabled, band, mode, ctcss_tone, region, state, website }) });
+      await apiFetch(`/nets/${editNetId}`, { method: 'PUT', body: JSON.stringify({ name, frequency, dmr_talkgroup, description, script, net_type, is_ares, has_broadcast, broadcast_label, reminder_enabled, reminder_minutes_before, public_listed, activitypub_announce, activitypub_hashtags, odoo_reports, aprs_map_enabled, band, mode, ctcss_tone, region, state, website }) });
       // Sharing also has its own "Save Sharing" button below, but folding it into
       // this main save too means checking a share box and clicking the obvious
       // "save the form" button actually persists it -- previously that button
@@ -369,7 +372,7 @@ async function saveNet() {
       await saveAprsConfigIfVisible(editNetId);
       toast(t('Net updated'));
     } else {
-      await apiFetch('/nets', { method: 'POST', body: JSON.stringify({ name, frequency, dmr_talkgroup, description, script, net_type, is_ares, has_broadcast, broadcast_label, reminder_enabled, reminder_minutes_before, public_listed, activitypub_announce, activitypub_hashtags, aprs_map_enabled, band, mode, ctcss_tone, region, state, website }) });
+      await apiFetch('/nets', { method: 'POST', body: JSON.stringify({ name, frequency, dmr_talkgroup, description, script, net_type, is_ares, has_broadcast, broadcast_label, reminder_enabled, reminder_minutes_before, public_listed, activitypub_announce, activitypub_hashtags, odoo_reports, aprs_map_enabled, band, mode, ctcss_tone, region, state, website }) });
       toast(t('Net created'));
     }
     cancelNetForm();

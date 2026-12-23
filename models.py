@@ -239,6 +239,9 @@ class OrganizationOdoo(Base):
     # Let the club's current members straight in; everyone else still waits
     # for one of the organization's admins.
     auto_approve = Column(Boolean, default=True, nullable=False)
+    # Whose finished nets that Odoo gets reports of: 'shared' (with everyone
+    # here) | 'all' | 'chosen' (only nets with Net.odoo_reports = 'always').
+    report_nets = Column(String(10), default="shared", server_default="shared", nullable=False)
     created_at = Column(UTCDateTime, default=utcnow, nullable=False)
 
 
@@ -318,6 +321,9 @@ class Net(Base):
     # (see activitypub_delivery.py's _hashtags_for_net()). Same free-text
     # shape as Organization.activitypub_hashtags.
     activitypub_hashtags = Column(String(200), nullable=True)
+    # Reports in the organization's Odoo: 'default' (as OrganizationOdoo.report_nets
+    # says) | 'always' | 'never'.
+    odoo_reports = Column(String(10), default="default", server_default="default", nullable=False)
     aprs_map_enabled = Column(Boolean, default=False, nullable=False)  # shows an APRS station map on the public live page (issue #22)
     # Default APRS map viewport (issue follow-up) — where the station map opens
     # before any position has been reported yet, replacing the hardcoded

@@ -459,6 +459,16 @@
               <div style="font-size:11px;color:var(--text-muted);margin-top:3px" data-i18n="Extra hashtags for this net's posts, on top of a stock set (#HamRadio/#GMRS, plus #EmComm when Activation &amp; Incident Response is on) and any your organization adds. Space or comma separated; # optional.">Extra hashtags for this net's posts, on top of a stock set (#HamRadio/#GMRS, plus #EmComm when Activation &amp; Incident Response is on) and any your organization adds. Space or comma separated; # optional.</div>
             </div>
           </div>
+          <!-- Only shown when the organization is connected to its Odoo; see showNetOdooReports() -->
+          <div id="net-odoo-section" style="display:none;margin-bottom:14px">
+            <label for="net-odoo-reports" style="display:block;font-size:13px;font-weight:700;margin-bottom:4px" data-i18n="Reports in your club's Odoo">Reports in your club's Odoo</label>
+            <select class="form-control" id="net-odoo-reports" style="font-size:13px">
+              <option value="default" id="net-odoo-default"></option>
+              <option value="always" data-i18n="Always send this net's reports">Always send this net's reports</option>
+              <option value="never" data-i18n="Never send this net's reports">Never send this net's reports</option>
+            </select>
+            <div style="font-size:11px;color:var(--text-muted);margin-top:3px" data-i18n="When this net ends, its check-ins can show up in your club's Odoo. The club decides who sees them there.">When this net ends, its check-ins can show up in your club's Odoo. The club decides who sees them there.</div>
+          </div>
           <!-- Region/State (issue #27 follow-up) -- used both by the optional Net
                Repository listing below AND to pick an evacuation zone data source
                (Zone Roster panel on the live check-in screen), so unlike the rest
@@ -1679,12 +1689,12 @@
   <script src="/static/js/views.js?v=19"></script>
   <script src="/static/js/branding.js?v=25"></script>
   <script src="/static/js/report.js?v=21"></script>
-  <script src="/static/js/nets.js?v=39"></script>
+  <script src="/static/js/nets.js?v=40"></script>
   <script src="/static/js/sessions.js?v=37"></script>
   <script src="/static/js/checkins.js?v=48"></script>
   <script src="/static/js/history.js?v=23"></script>
   <script src="/static/js/orgs.js?v=1"></script>
-  <script src="/static/js/club-login.js?v=1"></script>
+  <script src="/static/js/club-login.js?v=2"></script>
   <script src="/static/js/admin.js?v=55"></script>
   <script src="/static/js/schedules.js?v=25"></script>
   <script src="/static/js/tokens.js?v=29"></script>

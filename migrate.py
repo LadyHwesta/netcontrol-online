@@ -826,6 +826,10 @@ MIGRATIONS = [
      "ALTER TABLE organizations ADD COLUMN IF NOT EXISTS dapnet_password VARCHAR(200)"),
     ("organizations: dapnet_transmitter_groups",
      "ALTER TABLE organizations ADD COLUMN IF NOT EXISTS dapnet_transmitter_groups VARCHAR(200)"),
+    ("organization_odoo: report_nets",
+     "ALTER TABLE organization_odoo ADD COLUMN IF NOT EXISTS report_nets VARCHAR(10) NOT NULL DEFAULT 'shared'"),
+    ("nets: odoo_reports",
+     "ALTER TABLE nets ADD COLUMN IF NOT EXISTS odoo_reports VARCHAR(10) NOT NULL DEFAULT 'default'"),
 ]
 
 # ---------------------------------------------------------------------------

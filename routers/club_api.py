@@ -9,9 +9,11 @@ member by the same `subject` as in club_login.py, so it can only act for
 people whose club account is connected, and only within this organization. The
 member can do here exactly what they could do in NetControl itself.
 
-Reports aren't for one member but for the club's officers, so they only cover
-nets shared with the whole organization: nobody, not even its admins, sees the
-others here without being given access.
+Reports aren't for one member but for the club. Which nets they cover is the
+organization's choice (OrganizationOdoo.report_nets) and then the net's own
+(Net.odoo_reports). By default it's the ones shared with the whole
+organization: nobody, not even its admins, sees the others here without being
+given access.
 """
 
 import logging
@@ -209,8 +211,11 @@ def _finished_sessions(org_id: int, *what):
     """Ended, and for a net logged afterwards, closed: until then its
     check-ins are still being typed in."""
     shared = select(NetShare.net_id).filter(NetShare.user_id == None)
+    by_default = (OrganizationOdoo.report_nets == "all") | ((OrganizationOdoo.report_nets == "shared") & Net.id.in_(shared))
     return (select(*what).select_from(NetSession).join(Net, Net.id == NetSession.net_id)
-            .filter(Net.org_id == org_id, Net.id.in_(shared), NetSession.ended_at.isnot(None),
+            .join(OrganizationOdoo, OrganizationOdoo.org_id == Net.org_id)
+            .filter(Net.org_id == org_id, (Net.odoo_reports == "always") | ((Net.odoo_reports == "default") & by_default),
+                    NetSession.ended_at.isnot(None),
                     (NetSession.is_offline == False) | (NetSession.is_offline_locked == True))
             .order_by(NetSession.id))
 
@@ -248,6 +253,7 @@ class ReportOut(BaseModel):
     frequency: Optional[str] = None
     title: Optional[str] = None
     notes: Optional[str] = None
+    timezone: Optional[str] = None          # where the net is, going by its schedule
     started_at: datetime
     ended_at: Optional[datetime] = None     # None: logged afterwards, so not known
     is_activation: bool
@@ -274,6 +280,9 @@ async def club_report_details(request: Request, data: ReportsRequest, org_id: in
         select(Checkin).filter(Checkin.session_id.in_([s.id for s, _ in rows])).order_by(Checkin.checked_in_at, Checkin.id)
     )).scalars().all():
         checkins.setdefault(c.session_id, []).append(c)
+    zones = dict((await db.execute(
+        select(NetSchedule.net_id, NetSchedule.timezone).filter(NetSchedule.net_id.in_({net.id for _, net in rows})).order_by(NetSchedule.id.desc())
+    )).all())
     names = {net_id: await _preferred_names_for_net(net_id, db) for net_id in {net.id for _, net in rows}}
     out = []
     for session, net in rows:
@@ -281,7 +290,7 @@ async def club_report_details(request: Request, data: ReportsRequest, org_id: in
         private = session.is_activation
         out.append(ReportOut(
             id=session.id, net_id=net.id, net=net.name, net_type=net.net_type, frequency=net.frequency,
-            title=session.name, notes=None if private else session.notes,
+            timezone=zones.get(net.id), title=session.name, notes=None if private else session.notes,
             started_at=session.started_at, ended_at=None if session.is_offline else session.ended_at, is_activation=session.is_activation,
             **{k: duty[k] for k in ("ncs_callsign", "ncs_name", "broadcaster_callsign", "broadcaster_name", "broadcast_label")},
             checkins=[ReportCheckinOut(
