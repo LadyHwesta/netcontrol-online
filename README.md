@@ -20,7 +20,7 @@ Setting up your own instance? See **[QUICKSTART.md](QUICKSTART.md)** for the fas
 
 ## Features
 
-- **Multi-tenancy** — every account belongs to one or more **Organizations**; nets, sessions, and check-ins are scoped so separate organizations sharing the same install never see each other's data. Registration offers create-a-new-organization (name + required website URL; needs a Super Admin's approval before login, since a founder can't approve themselves) or join-an-existing-one (needs that organization's own admin to approve you instead); an org switcher appears in the sidebar for anyone in more than one. Organization admins get a scoped Admin page for their own members; the existing site-wide Super Admin role is unchanged, still sees everything, and is the only registration path that's ever auto-approved (the instance's first-ever user, with no one else to ask). An org can also be made **invite-only** (Admin → Organization) — hidden from the public join picker, with self-registration into it blocked outright; an org admin brings people in directly instead via **Add Operator**, which creates the account immediately (approved, no round trip) and emails a link to set its own password
+- **Multi-tenancy** — every account belongs to one or more **Organizations**; nets, sessions, and check-ins are scoped so separate organizations sharing the same install never see each other's data. Registration offers create-a-new-organization (name + required website URL; a system admin approves it) or join-an-existing-one (that organization's own admin approves you); nobody is put in one by default. Anyone signed in can ask to join or create another from **⚙️ Account**, and an org switcher appears in the sidebar for anyone in more than one. Running an organization (**Admin**) and running the site (**System**) are separate pages: a system admin doesn't need an organization, and doesn't see inside one unless they're a member. An org can also be made **invite-only** (Admin → Organization) — hidden from the public join picker, with self-registration into it blocked outright; an org admin brings people in directly instead via **Add Operator**, which creates the account immediately (approved, no round trip) and emails a link to set its own password
 - **Net & session management** — create nets, start/end sessions, log check-ins with signal reports
 - **Log a past net** — a net that formed with no access to the web tool can be backfilled afterward: set its date/time, Net Control, and broadcaster up front, then add check-ins that get stamped with the reported date/time instead of "now". No live-session chrome (clock, Expected Stations, Digital Voice, Net Script) since it was never live to begin with — just the check-in form and roster. Click **🔒 Close Log** when done entering data to stop accepting further check-ins
 - **Focused live session view** — sidebar auto-collapses and session navigation hides while a session is live to cut clutter, restoring automatically once it ends; the manual check-in form stays pinned to the top of the screen so it's reachable while scrolling; the checked-in stations roster sits in its own independently-scrollable column on the right (callsign, name, traffic, delete — the 5 most recent highlighted for 20 seconds), so it's always visible without scrolling past the form
@@ -45,9 +45,9 @@ Setting up your own instance? See **[QUICKSTART.md](QUICKSTART.md)** for the fas
 - **In-app problem reporting** — users can submit bug reports and enhancement requests directly to the administrator
 - **User management** — registration with org-admin approval, email verification (when SMTP is configured), email notifications, admin panel
 - **Bot protection (optional)** — Cloudflare Turnstile, Google reCAPTCHA, or ALTCHA (open source, self-contained — no third-party service) on registration and login, off by default; set `CAPTCHA_PROVIDER` plus that provider's keys to enable
-- **Configurable branding** — an instance-wide name/tagline/logo (Admin → Branding, super admin only), plus a separate tagline and logo any org admin can set for just their own organization (Admin → Organization → Your Organization) — shown in the header and on that org's own public Directory/Live pages, falling back to the instance-wide branding for whichever piece an org hasn't set its own
-- **Database stats (Postgres deployments)** — Admin → DB Stats shows database size, connection counts, and largest tables; also surfaces slowest queries if the [`pg_stat_statements`](https://www.postgresql.org/docs/current/pgstatstatements.html) extension is enabled on the server (one-time server-level setup — see "Database Stats (Admin)" below). A no-op on SQLite deployments
-- **Welcome messages** — a super admin can set an instance-wide login screen message (Admin → Announcements) and a post-login welcome popup, each shown once per distinct message (editing the text re-notifies everyone). An org admin can separately set a banner message for just their own org's members, shown inline in the header (set from the "Your Organization" card in Admin → Organization)
+- **Configurable branding** — an instance-wide name/tagline/logo (System → Branding), plus a separate tagline and logo any org admin can set for just their own organization (Admin → Organization → Your Organization) — shown in the header and on that org's own public Directory/Live pages, falling back to the instance-wide branding for whichever piece an org hasn't set its own
+- **Database stats (Postgres deployments)** — System → Database shows database size, connection counts, and largest tables; also surfaces slowest queries if the [`pg_stat_statements`](https://www.postgresql.org/docs/current/pgstatstatements.html) extension is enabled on the server (one-time server-level setup — see "Database Stats (Admin)" below). A no-op on SQLite deployments
+- **Welcome messages** — a system admin can set an instance-wide login screen message (System → Announcements) and a post-login welcome popup, each shown once per distinct message (editing the text re-notifies everyone). An org admin can separately set a banner message for just their own org's members, shown inline in the header (set from the "Your Organization" card in Admin → Organization)
 - **Theme engine** — per-account color theme (LCARS, Dark, Light, High Contrast, Pink, Purple, Blue, Matrix, Earth, or System/OS-matched), persisted server-side so it follows you across devices; the picker lives at the top of the sidebar, along with the account switcher, language picker, and Logout
 - **Digital voice integration** — connect a net to a WPSD/Pi-Star hotspot or a BrandMeister talk group; covers DMR, D-Star, YSF, NXDN, P25, and M17. See a live "last heard" panel during the session, quick-check-in heard stations, and log Talk Group + Region per check-in
 - **Keyboard-friendly forms** — Enter submits the primary action from any save/submit form's text fields (multi-line fields like net description and report body are left alone so Enter still inserts a newline)
@@ -117,7 +117,7 @@ cp .env.example .env
 nano .env
 ```
 
-Fill in your `DATABASE_URL`, `SECRET_KEY`, and SMTP settings. See `.env.example` for all options.
+Fill in `DATABASE_URL` and `SECRET_KEY`; see `.env.example` for all options. Email, the site's public address, bot protection, push notifications and Net Repository are easier to set after the first start, on the **System** page (see [Settings](#settings)).
 
 ### 5. Initialize the database schema
 
@@ -148,7 +148,7 @@ sudo -u netcontrol python3 /opt/netcontrol/migrate.py
 
 ## Database Stats (Admin)
 
-**Admin → DB Stats** (Postgres deployments only — a no-op on SQLite) shows database size, connection counts, and the largest tables with no setup at all. **Slowest queries** additionally needs the [`pg_stat_statements`](https://www.postgresql.org/docs/current/pgstatstatements.html) extension enabled on the Postgres *server* — this is a one-time, superuser-level step outside the app itself, not something `migrate.py` can do for you.
+**System → Database** (Postgres deployments only — a no-op on SQLite) shows database size, connection counts, and the largest tables with no setup at all. **Slowest queries** additionally needs the [`pg_stat_statements`](https://www.postgresql.org/docs/current/pgstatstatements.html) extension enabled on the Postgres *server* — this is a one-time, superuser-level step outside the app itself, not something `migrate.py` can do for you.
 
 On a self-managed Postgres (Ubuntu/Debian):
 
@@ -333,7 +333,9 @@ sudo certbot --apache -d yourdomain.example.com
 
 On first startup, the app seeds a reserved **default admin account** (callsign `ADMIN`) with a randomly generated password, printed once to the server's own log/journal in a bordered block — check there (`journalctl -u <your-service>` under systemd, or wherever `LOG_FILE` points if you've set it) right after the first start. Log in with that callsign/password, then change the password (and email) under Account.
 
-This replaces the old "the first person to register becomes admin" behavior, which was a real race on an internet-reachable install — whoever registered first, not necessarily the installer, ended up as the permanent super admin. Every self-registration now requires admin approval, including the very first one.
+The default admin lands on the **System** page, which runs the site and needs no organization. To run nets with the same account, ask to create an organization under Account, then approve it on **System → Organizations**.
+
+This replaces the old "the first person to register becomes admin" behavior, which was a real race on an internet-reachable install — whoever registered first, not necessarily the installer, ended up as the permanent system admin. Every self-registration now requires admin approval, including the very first one.
 
 Seeding runs automatically every startup but only ever creates the account once (it's a no-op once any admin exists). To customize it, set in `.env` before first start:
 
@@ -342,6 +344,29 @@ DEFAULT_ADMIN_CALLSIGN=ADMIN        # reserved callsign, default "ADMIN"
 DEFAULT_ADMIN_PASSWORD=             # set to pin a known password instead of generating one
 SEED_DEFAULT_ADMIN=true             # set to "false" to opt out entirely and fall back to the old first-registrant behavior
 ```
+
+## Settings
+
+System admins set these on the **System** page. Changes take effect within a few seconds, without a restart:
+
+| Page | Settings |
+|---|---|
+| Site | public address, contact emails, how long sign-ins last, UI translation |
+| Email | mail server, with a test button |
+| Bot Protection | Turnstile, reCAPTCHA or ALTCHA |
+| Notifications | web push keys |
+| Net Repository | its address and this site's key |
+
+They're kept in the database, with passwords and keys encrypted using `SECRET_KEY`. If you change `SECRET_KEY`, enter those again. A setting saved here is used instead of the same one in `.env`; one that was never saved here still comes from `.env`, so existing installs keep working unchanged.
+
+If a saved setting locks you out (a bot check that won't load, for example), go back to the `.env` value from the server:
+
+```bash
+python3 settings_store.py list
+python3 settings_store.py unset CAPTCHA_PROVIDER
+```
+
+What the app needs before it can start, and what belongs to the server, stays in `.env`: `DATABASE_URL`, `SECRET_KEY`, `PORT`, `WORKERS`, `REDIS_*`, `LOG_*`, `SYSTEMD_SERVICE`, `GIT_BRANCH`.
 
 ## Public Live Page
 
@@ -355,9 +380,9 @@ A public, unauthenticated directory of nets is available at `/directory` — for
 
 Nets opted into the Public Net Directory (above) can also be pushed to [Net Repository](https://github.com/LadyHwesta/Net-Repository) — a separate, community-run central directory that multiple NetControl Online instances (and other tools) can publish to and be discovered from.
 
-**Setup** — set `NET_REPOSITORY_URL` in `.env` (see `.env.example`); this app has no way to request or use a key without knowing which instance to talk to. Leave it blank to disable the integration entirely; nothing is sent anywhere. For the API key, two options:
+**Setup** — enter the Net Repository's address under **System → Net Repository** (or set `NET_REPOSITORY_URL` in `.env`); this app has no way to request or use a key without knowing which instance to talk to. Leave it blank to disable the integration entirely; nothing is sent anywhere. For the API key, two options:
 
-- **Self-service (recommended)** — in **Admin → Net Repository**, fill in a name and submit **Request API Key**. This enters that Net Repository instance's admin review queue; click **Check Status** any time afterward, and once approved, the issued key is stored automatically and pushes start working immediately — no `.env` edit or restart needed. Use **Forget This Key** to clear a self-service key and start over.
+- **Self-service (recommended)** — in **System → Net Repository**, fill in a name and submit **Request API Key**. This enters that Net Repository instance's admin review queue; click **Check Status** any time afterward, and once approved, the issued key is stored automatically and pushes start working immediately — no `.env` edit or restart needed. Use **Forget This Key** to clear a self-service key and start over.
 - **Manual** — have the Net Repository instance's admin issue a key directly and set it as `NET_REPOSITORY_API_KEY` in `.env`. This always takes precedence over a self-service key if both are present.
 
 Either way, the key's `instance_url` (configured on Net Repository's side, either by its admin or from what you submitted in the request form) is what Net Repository uses to tell instances apart and prevent duplicate submissions — not anything this app sends per-request.
@@ -510,22 +535,7 @@ A second, app-native channel alongside the email reminders above — real browse
 
 Users opt in themselves from **⚙️ Account** — a **Notifications** card with an **Enable push notifications** checkbox (hidden entirely if the server hasn't set up push at all, or the browser doesn't support it) and a **Send Test Notification** button to confirm it's working right away, without waiting for a real reminder.
 
-Setup (one time, server-side):
-
-```bash
-pip install pywebpush
-python3 -c "
-from py_vapid import Vapid01
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-import base64
-v = Vapid01(); v.generate_keys()
-b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b'=').decode()
-print('VAPID_PUBLIC_KEY=' + b64(v.public_key.public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)))
-print('VAPID_PRIVATE_KEY=' + b64(v.private_key.private_numbers().private_value.to_bytes(32, 'big')))
-"
-```
-
-Paste the two printed lines into `.env`, plus `VAPID_CONTACT_EMAIL` (a `mailto:` address the browser push service can reach you at — required by the Web Push protocol, never shown to users). No app restart needed beyond picking up the new `.env` values; existing `send_reminders.py` cron setup automatically starts sending push alongside email once these are set. Leave all three unset to disable entirely — the Account page's Notifications card hides itself and nothing else changes.
+Setup (one time): run `pip install pywebpush` on the server and restart the app, then on **System → Notifications** enter a contact email (the browser push service can reach you there; it's never shown to users) and create the keys. The existing `send_reminders.py` cron job then sends push alongside email. Replacing the keys later means everyone has to turn notifications on again. Without keys, the Account page's Notifications card hides itself and nothing else changes. `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_CONTACT_EMAIL` in `.env` still work.
 
 ## Fediverse (ActivityPub)
 
@@ -538,7 +548,7 @@ Both use the same **Reminder Emails**-adjacent settings on a net's Edit form: a 
 
 This is a real, native ActivityPub actor (`@orgslug@yourdomain`, not a bridge through a third-party Mastodon account) — WebFinger discovery, a signed actor document, and HTTP-Signature-verified follows, so anyone on Mastodon can search for and follow it directly.
 
-**Requires `APP_BASE_URL`** to be set (see above) — actor and post URLs must be stable absolute HTTPS links, so this is the one feature that makes that setting mandatory rather than optional. With it set, an org admin turns Fediverse participation on from **Admin → Organization**'s **🐘 Fediverse** card, which generates the org's signing keypair the first time and shows its `@handle` and follower count. Turning it back off just stops posting — the keypair and follower list are kept, so turning it on again later resumes posting to the same followers rather than starting over.
+**Requires the site's public address** (**System → Site**, or `APP_BASE_URL` in `.env`) — actor and post URLs must be stable absolute HTTPS links, so this is the one feature that makes that setting mandatory rather than optional. With it set, an org admin turns Fediverse participation on from **Admin → Organization**'s **🐘 Fediverse** card, which generates the org's signing keypair the first time and shows its `@handle` and follower count. Turning it back off just stops posting — the keypair and follower list are kept, so turning it on again later resumes posting to the same followers rather than starting over.
 
 Every post carries **hashtags**, layered from three sources: a stock amateur-radio-centric set computed automatically (`#HamRadio #AmateurRadio` for a ham net, `#GMRS` for a GMRS net, plus `#EmComm` when Activation & Incident Response is on), an org-wide set an admin can add on that same **🐘 Fediverse** card (applies to every net under the org), and a per-net set a net owner can add on that net's own Edit form (Nets → Edit). All three are combined and de-duplicated, rendered as real clickable Mastodon-style hashtag links, and included in the post's federated hashtag metadata so it's reachable from hashtag timelines/searches on the follower's own server, not just from following the account directly.
 
@@ -712,7 +722,7 @@ Optional, off by default. Translates the app's own UI into other languages using
 
 **Enabling it:**
 
-1. Set `TRANSLATION_ENABLED=true` in `.env` and install the optional dependency:
+1. Turn translation on under **System → Site** (or set `TRANSLATION_ENABLED=true` in `.env`) and install the optional dependency:
    ```bash
    venv/bin/pip install argostranslate
    ```
@@ -725,9 +735,9 @@ Optional, off by default. Translates the app's own UI into other languages using
    rm -rf ~/pip-tmp
    ```
 2. Restart the app, then run `migrate.py` if this is an existing install (adds `translation_cache`, `enabled_languages`, `org_enabled_languages`, and a `language` column on `users` — a fresh install creates all four automatically on first startup).
-3. Any **org admin** — not just a super admin — can enable a language for their own organization: in **Admin → Languages**, enter a language code (e.g. `es`, `fr`, `de` — any [argos-translate-supported](https://github.com/argosopentech/argos-translate#supported-languages) code) and a display name, then click **Enable Language**. This kicks off a background job that downloads that language's model and pre-translates the app's known UI strings — can take a few minutes the first time *any* org on this server enables that language; a second org enabling the same code reuses the already-installed model instantly, no re-download. The tab shows Pending → Installing → Ready.
+3. Any **org admin** — not just a system admin — can enable a language for their own organization: in **Admin → Languages**, enter a language code (e.g. `es`, `fr`, `de` — any [argos-translate-supported](https://github.com/argosopentech/argos-translate#supported-languages) code) and a display name, then click **Enable Language**. This kicks off a background job that downloads that language's model and pre-translates the app's known UI strings — can take a few minutes the first time *any* org on this server enables that language; a second org enabling the same code reuses the already-installed model instantly, no re-download. The tab shows Pending → Installing → Ready.
 
-**Per-organization, not shared:** enabling a language is scoped to one org — Org A turning on Spanish doesn't put Spanish in Org B's switcher, and disabling it only removes Org A's own access. The underlying installed model and its translated-text cache are shared server-wide (so the work of installing/pre-translating a language only ever happens once), but which languages actually show up for a given org's users is fully independent. A super admin can additionally see the full server-wide catalog of installed models (which orgs use each one) and hard-uninstall one entirely via `GET`/`DELETE /admin/languages`.
+**Per-organization, not shared:** enabling a language is scoped to one org — Org A turning on Spanish doesn't put Spanish in Org B's switcher, and disabling it only removes Org A's own access. The underlying installed model and its translated-text cache are shared server-wide (so the work of installing/pre-translating a language only ever happens once), but which languages actually show up for a given org's users is fully independent. A system admin can additionally see the full server-wide catalog of installed models (which orgs use each one) and hard-uninstall one entirely via `GET`/`DELETE /admin/languages`.
 
 **How it works:** translation is a cache, not a build step — the English text itself is the cache key (hashed), so there's no separate translation-key file to keep in sync with the actual wording. Once a language is Ready, its strings serve instantly from the database; any brand-new string not yet in the cache falls back to English for that one view and translates itself in the background for next time. A visitor's browser language is auto-detected and applied automatically the first time they visit, but only if that language has already been enabled for whichever org context applies (or by any org, for a visitor with no org context yet, like the login screen) — nothing is ever auto-translated into a language nobody turned on.
 

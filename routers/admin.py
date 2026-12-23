@@ -172,7 +172,7 @@ async def admin_approve_organization(org_id: int, admin: User = Depends(require_
 
 
 class OrgDeleteResult(BaseModel):
-    left_without_org: list[str] = []   # callsigns that no longer belong to any organization
+    left_without_org: list[str] = []   # callsigns with no approved membership left
 
 
 @router.delete("/admin/organizations/{org_id}", response_model=OrgDeleteResult)
@@ -200,7 +200,7 @@ async def admin_delete_organization(org_id: int, admin: User = Depends(require_a
         )).scalars().all()
         if user.current_org_id == org.id:
             user.current_org_id = others[0].org_id if others and others[0].approved else None
-        if not others and not user.is_admin:
+        if not (others and others[0].approved) and not user.is_admin:
             left.append(user.callsign)
     # Explicit, since SQLite doesn't enforce ON DELETE for these (see
     # admin_reassign_user_org below). The rest cascades in PostgreSQL.

@@ -165,6 +165,18 @@
         <div class="card" style="margin-bottom:16px">
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="CHANGELOG">CHANGELOG</h3>
 
+          <div style="border-left:3px solid var(--lc-orange);padding-left:12px;margin-bottom:14px">
+            <div style="font-size:12px;font-weight:700;color:var(--lc-orange);margin-bottom:4px">2026-12-22 — A Separate System Page (v2.60.0)</div>
+            <ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.7">
+              <li>Running the site now has its own page, <strong>System</strong>, apart from running an organization. System admins no longer need an organization of their own. The <strong>Admin</strong> page is now only about your own organization.</li>
+              <li>System admins no longer see or change an organization's nets unless they're a member of it.</li>
+              <li>Registering no longer puts anyone in a default organization: you choose one to join, or ask to create a new one. If you're not in any, you're asked to choose when you sign in. The new <strong>Organizations</strong> card under Account does the same at any time.</li>
+              <li>Organization admins now get an email when an existing user asks to join, not only when someone new registers.</li>
+              <li>The site's address, email, bot protection, notification keys and Net Repository address can now be set on the System page instead of by editing a file on the server.</li>
+              <li><strong>Security fix:</strong> someone turned down by one organization and later approved by another could still see the first one's nets that were shared with all its members.</li>
+            </ul>
+          </div>
+
           <div style="border-left:3px solid var(--lc-red);padding-left:12px;margin-bottom:14px">
             <div style="font-size:12px;font-weight:700;color:var(--lc-red);margin-bottom:4px">2026-10-15 — POCSAG Paging via DAPNET (v2.59.0) — ⚠ pending live verification</div>
             <ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.7">
@@ -1698,9 +1710,9 @@
 
         <div class="card" style="margin-bottom:16px" id="help-sec-organizations">
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="ORGANIZATIONS">ORGANIZATIONS</h3>
-          <p style="margin:0 0 8px">Every account belongs to at least one <strong>Organization</strong> — nets, sessions, and check-ins are scoped to it, so two organizations sharing the same install never see each other's nets. When registering, choose <strong>Create new</strong> (enter a name and website URL — you become its admin, pending a <strong>Super Admin</strong>'s approval) or <strong>Join existing</strong> (that organization's own admin must approve you). Either way you can't log in until approved. An organization's admin can also mark it invite-only (Admin → Organization → uncheck <strong>Open to registration</strong>), which hides it from the Join picker and blocks self-registration into it entirely — the admin brings people in directly instead, via <strong>Add Operator</strong> on the same page.</p>
+          <p style="margin:0 0 8px">Every account belongs to at least one <strong>Organization</strong> — nets, sessions, and check-ins are scoped to it, so two organizations sharing the same install never see each other's nets. When registering, choose <strong>Create new</strong> (enter a name and website URL — you become its admin, once the site's admin approves it) or <strong>Join existing</strong> (that organization's own admin must approve you). Either way you can't log in until approved. An organization's admin can also mark it invite-only (Admin → Organization → uncheck <strong>Open to registration</strong>), which hides it from the Join picker and blocks self-registration into it entirely — the admin brings people in directly instead, via <strong>Add Operator</strong> on the Operators tab. To join or create another one later, use the <strong>Organizations</strong> card under Account.</p>
           <p style="margin:0 0 8px">Belong to more than one organization? A switcher appears at the top of the sidebar, above the navigation — pick which one you're working as, and the net list updates to match. To join an additional organization later, ask its admin how to request access.</p>
-          <p style="margin:0">An organization's admin can approve or reject pending members from a scoped view of the <strong>Admin</strong> page — separate from, and smaller than, the site-wide <strong>Super Admin</strong> role, which can still see and manage everything across every organization.</p>
+          <p style="margin:0">An organization's admin can approve or reject pending members from a scoped view of the <strong>Admin</strong> page — separate from, and smaller than, the site-wide <strong>system admin</strong> role, which can still see and manage everything across every organization.</p>
         </div>
 
         <div class="card" style="margin-bottom:16px" id="help-sec-clock">
@@ -1905,8 +1917,8 @@ Thank you all for checking in. This net is now closed.</pre>
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="NET REPOSITORY">NET REPOSITORY</h3>
           <p style="margin:0 0 8px"><a href="https://github.com/LadyHwesta/Net-Repository" target="_blank" style="color:var(--lc-blue)">Net Repository</a> is a separate, community-run central directory — a net listed in your own <strong>Public Net Directory</strong> (above) can also be pushed there so it's discoverable beyond this one instance. It's entirely optional and off by default.</p>
           <p style="margin:0 0 6px;font-weight:700;color:var(--text-muted);font-size:12px">ONE-TIME SETUP</p>
-          <p style="margin:0 0 8px"><strong>1.</strong> Set <code style="background:var(--surface);padding:1px 5px;border-radius:3px">NET_REPOSITORY_URL</code> in <code style="background:var(--surface);padding:1px 5px;border-radius:3px">.env</code> to the Net Repository instance you want to publish to (ask its admin for the URL, or run your own from the repo linked above), then restart the app.</p>
-          <p style="margin:0 0 8px"><strong>2.</strong> In <strong>Admin → Net Repository</strong>, fill in a name (shown to that instance's admin for review) and click <strong>Request API Key</strong>.</p>
+          <p style="margin:0 0 8px"><strong>1.</strong> In <strong>System → Net Repository</strong>, enter the address of the Net Repository instance you want to publish to (ask its admin for the URL, or run your own from the repo linked above) and save.</p>
+          <p style="margin:0 0 8px"><strong>2.</strong> On the same page, fill in a name (shown to that instance's admin for review) and click <strong>Request API Key</strong>.</p>
           <p style="margin:0 0 8px"><strong>3.</strong> This enters that instance's moderation queue. Click <strong>Check Status</strong> any time afterward — once approved, the key is stored automatically. No <code style="background:var(--surface);padding:1px 5px;border-radius:3px">.env</code> edit or restart needed. Use <strong>Forget This Key</strong> to clear it and start over.</p>
           <p style="margin:0 0 8px">From then on, checking <strong>List in Public Net Directory</strong> on any net's Edit form pushes it — every save, not just the first, so schedule changes and edits stay in sync automatically. Optional fields on the same form (<strong>Band</strong>, <strong>Mode</strong>, <strong>CTCSS Tone</strong>, <strong>Region</strong>, <strong>State</strong>, <strong>Website</strong>) make the listing more useful; Website falls back to the org-wide one in Admin → Branding if left blank.</p>
           <p style="margin:0">Already had public nets before setting this up? <code style="background:var(--surface);padding:1px 5px;border-radius:3px">python3 push_to_net_repository.py</code> backfills every currently-public net in one shot — safe to re-run, existing listings get refreshed rather than duplicated.</p>
@@ -1917,9 +1929,9 @@ Thank you all for checking in. This net is now closed.</pre>
         <div id="help-guide-panel-admin" class="help-guide-subpanel" style="display:none">
         <div id="help-admin-section" class="card" style="display:none;margin-bottom:16px">
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="ADMIN PANEL">ADMIN PANEL</h3>
-          <p style="margin:0 0 8px">The very first user to ever register on an instance automatically becomes <strong>Super Admin</strong> — sees and manages every organization, and is the only registration that skips approval entirely (there's no one else to ask). Every other new registration either founds its own organization — pending a Super Admin's approval, shown in their Admin panel's Pending Approval list — or requests to join an existing one, which needs approval from that organization's own admin instead.</p>
-          <p style="margin:0 0 8px">An organization admin gets a scoped Admin page — approve/reject pending members of their own organization only (this does not cover approving a brand-new organization's founder, which only a Super Admin can do). A Super Admin's Admin page is unchanged: approve/deactivate any account, grant Super Admin, delete accounts, and opt in to <strong>email notifications</strong> for new registrations using the ✉/📧 toggle in the Notify column.</p>
-          <p style="margin:0">Newly approved operators receive an automatic confirmation email if SMTP is configured in <code style="background:var(--surface);padding:1px 5px;border-radius:3px">.env</code>.</p>
+          <p style="margin:0 0 8px">There are two admin pages. <strong>Admin</strong> runs one organization: its members, nets, name, logo and languages. <strong>System</strong> runs the site itself: every organization and account, and the site's settings (address, email, bot protection, notifications, branding). A system admin doesn't need an organization, and doesn't see inside one unless they're a member of it.</p>
+          <p style="margin:0 0 8px">Someone who asks to <strong>join</strong> an organization is approved by that organization's own admins, on their Admin page. Someone who asks to <strong>create</strong> one is approved by a system admin, on <strong>System → Organizations</strong>. Either kind of admin can get an email about new requests: use the ✉/📧 toggle next to their own name.</p>
+          <p style="margin:0">Settings saved on the System page take effect within a few seconds, with no restart, and are used instead of the ones in <code style="background:var(--surface);padding:1px 5px;border-radius:3px">.env</code>. If a saved setting ever locks you out, run <code style="background:var(--surface);padding:1px 5px;border-radius:3px">python3 settings_store.py unset CAPTCHA_PROVIDER</code> (or another setting's name) on the server.</p>
         </div>
 
         <div id="help-db-section" class="card" style="display:none">
@@ -1949,7 +1961,7 @@ python3 /opt/netcontrol/gmrs_sync.py --mode update</pre>
 
         <div id="help-dbstats-section" class="card" style="display:none">
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="DATABASE STATS (SLOW QUERIES)">DATABASE STATS (SLOW QUERIES)</h3>
-          <p style="margin:0 0 8px"><strong>Admin → DB Stats</strong> (Postgres only — hidden/no-op on SQLite) shows database size, connection counts, and largest tables with no setup. The <strong>Slowest Queries</strong> panel additionally needs the <a href="https://www.postgresql.org/docs/current/pgstatstatements.html" target="_blank" style="color:var(--lc-blue)">pg_stat_statements</a> extension enabled on the Postgres server — a one-time, superuser-level step outside the app, not something <code style="background:var(--surface);padding:1px 5px;border-radius:3px">migrate.py</code> can do.</p>
+          <p style="margin:0 0 8px"><strong>System → Database</strong> (Postgres only — no-op on SQLite) shows database size, connection counts, and largest tables with no setup. The <strong>Slowest Queries</strong> panel additionally needs the <a href="https://www.postgresql.org/docs/current/pgstatstatements.html" target="_blank" style="color:var(--lc-blue)">pg_stat_statements</a> extension enabled on the Postgres server — a one-time, superuser-level step outside the app, not something <code style="background:var(--surface);padding:1px 5px;border-radius:3px">migrate.py</code> can do.</p>
           <p style="margin:0 0 6px;font-size:12px;color:var(--text-muted)">Self-managed Postgres (Ubuntu/Debian):</p>
           <pre style="background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:10px;font-size:12px;overflow-x:auto;margin:0 0 8px"># 1. Add it to shared_preload_libraries (find your config file with
 #    `sudo -u postgres psql -c "SHOW config_file"` if this path is different)
@@ -1968,7 +1980,7 @@ sudo -u postgres psql -d ham_net_tracker -c "CREATE EXTENSION pg_stat_statements
         <div id="help-i18n-section" class="card" style="display:none">
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="UI TRANSLATION (ARGOS TRANSLATE)">UI TRANSLATION (ARGOS TRANSLATE)</h3>
           <p style="margin:0 0 8px">Optional, off by default. Translates the app's own UI using <a href="https://github.com/argosopentech/argos-translate" target="_blank" style="color:var(--lc-blue)">Argos Translate</a>, an offline neural machine translation library — no third-party API, nothing leaves the server. It's a genuinely heavy dependency (pulls in a real ML stack), so it's opt-in and documented separately in the README rather than something every install picks up by default.</p>
-          <p style="margin:0 0 8px">Set <code style="background:var(--surface);padding:1px 5px;border-radius:3px">TRANSLATION_ENABLED=true</code> in <code style="background:var(--surface);padding:1px 5px;border-radius:3px">.env</code> and install the optional <code style="background:var(--surface);padding:1px 5px;border-radius:3px">argostranslate</code> package, then use <strong>Admin → Languages</strong> to enable any language it supports — this downloads that language's model and pre-translates the app's known strings in the background (Pending → Installing → Ready). Full setup steps are in the README's "UI Translation" section.</p>
+          <p style="margin:0 0 8px">Install the optional <code style="background:var(--surface);padding:1px 5px;border-radius:3px">argostranslate</code> package on the server and turn translation on under <strong>System → Site</strong>, then use <strong>Admin → Languages</strong> to enable any language it supports — this downloads that language's model and pre-translates the app's known strings in the background (Pending → Installing → Ready). Full setup steps are in the README's "UI Translation" section.</p>
           <p style="margin:0">A visitor's browser language is auto-detected and applied automatically on first visit, but only from languages an admin has already enabled — nothing is translated into a language nobody turned on. A "🌐 via Argos Translate" credit appears next to the language switcher whenever a translated language is active, since machine translation isn't perfect (especially for ham-radio-specific terms).</p>
         </div>
         </div><!-- /help-guide-panel-admin -->
@@ -1986,7 +1998,7 @@ sudo -u postgres psql -d ham_net_tracker -c "CREATE EXTENSION pg_stat_statements
 </div>
   <script src="/static/js/state.js?v=25"></script>
   <script src="/static/js/utils.js?v=24"></script>
-  <script src="/static/js/auth.js?v=41"></script>
+  <script src="/static/js/auth.js?v=42"></script>
   <script src="/static/js/theme.js?v=1"></script>
   <script src="/static/js/i18n.js?v=4"></script>
   <script src="/static/js/branding.js?v=25"></script>

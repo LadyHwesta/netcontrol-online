@@ -178,19 +178,20 @@ async function loadRegOrgPicker() {
     // admin has marked invite-only; self-registering into one is blocked
     // server-side too, so showing it here would just be a dead end.
     const orgs = await apiFetch('/orgs?registration_open=true');
-    select.innerHTML = orgs.map(o => `<option value="${o.slug}">${esc(o.name)}</option>`).join('');
+    select.innerHTML = `<option value="">${orgs.length ? t('Choose one…') : t('None are open to join yet')}</option>` + orgs.map(o => `<option value="${o.slug}">${esc(o.name)}</option>`).join('');
     select.dataset.loaded = '1';
   } catch { /* leave empty — join is a no-op if this fails, create still works */ }
 }
 
 function updateRegOrgChoice() {
-  const create = document.querySelector('input[name="reg-org-action"]:checked').value === 'create';
-  document.getElementById('reg-org-name').style.display = create ? '' : 'none';
-  document.getElementById('reg-org-website').style.display = create ? '' : 'none';
-  document.getElementById('reg-org-select').style.display = create ? 'none' : '';
-  document.getElementById('reg-org-hint').textContent = create
-    ? "You'll be this organization's admin, pending a super admin's approval before you can log in."
-    : "An admin of that organization must approve you before you can log in.";
+  const choice = document.querySelector('input[name="reg-org-action"]:checked')?.value;
+  document.getElementById('reg-org-name').style.display = choice === 'create' ? '' : 'none';
+  document.getElementById('reg-org-website').style.display = choice === 'create' ? '' : 'none';
+  document.getElementById('reg-org-select').style.display = choice === 'join' ? '' : 'none';
+  document.getElementById('reg-org-hint').textContent = {
+    create: t("You'll be this organization's admin once the site's admin approves it. You can log in after that."),
+    join: t('An admin of that organization must approve you before you can log in.'),
+  }[choice] || '';
 }
 
 // ============================================================
@@ -324,7 +325,9 @@ async function doRegister(btn) {
   const password = document.getElementById('reg-pass').value;
   if (!callsign || !name || !email || !password) return showAuthError('Fill in all fields');
   // Multi-tenancy (issue #1) — which org to create or join
-  const creatingOrg = document.querySelector('input[name="reg-org-action"]:checked').value === 'create';
+  const orgChoice = document.querySelector('input[name="reg-org-action"]:checked')?.value;
+  if (!orgChoice) return showAuthError(t('Choose whether to join an organization or create a new one'));
+  const creatingOrg = orgChoice === 'create';
   const body = { callsign, name, email, password };
   if (creatingOrg) {
     const orgName = document.getElementById('reg-org-name').value.trim();
@@ -482,6 +485,7 @@ async function enterApp() {
   checkWelcomePopup();   // fire-and-forget; non-blocking
   restoreSidebarCollapse();
   restoreNetControlMode();
+  if (await showNoOrganization()) { loadOrgSwitcher(); return; }
   loadOrgSwitcher();   // fire-and-forget; non-blocking — also decides nav-admin visibility
   await loadNets();
   loadSidebarStats();   // fire-and-forget; non-blocking
@@ -494,10 +498,9 @@ async function enterApp() {
 // ============================================================
 
 // Populates the header org switcher with the user's own approved orgs, and
-// decides whether the Admin nav link is shown — a super admin always sees
-// it; an org admin (not super) sees it only while working as an org they
-// actually admin (admin.html itself re-derives this and enforces it server-side
-// too, this is just so the link isn't shown where it would just bounce them).
+// decides which management links are shown: Admin while working as an org
+// they're an admin of, System for a system admin. Both pages check again,
+// and so does the server; this only avoids links that would bounce them.
 async function loadOrgSwitcher() {
   const select = document.getElementById('org-switcher');
   const navAdmin = document.getElementById('nav-admin');
@@ -506,8 +509,17 @@ async function loadOrgSwitcher() {
 
   if (navAdmin) {
     const currentMembership = orgs.find(o => o.id === currentUser.current_org_id);
-    navAdmin.style.display = (currentUser.is_admin || (currentMembership && currentMembership.role === 'admin')) ? '' : 'none';
+    navAdmin.style.display = (currentMembership && currentMembership.role === 'admin') ? '' : 'none';
+    if (currentUser.is_admin && !document.getElementById('nav-system')) {
+      const link = document.createElement('a');
+      link.className = 'sidebar-btn';
+      link.id = 'nav-system';
+      link.href = '/system';
+      link.textContent = t('🛠️ System');
+      navAdmin.after(link);
+    }
   }
+  if (!select) return;
 
   if (orgs.length <= 1) {
     select.style.display = 'none';

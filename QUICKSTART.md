@@ -57,7 +57,7 @@ Two settings to fill in before the app will run at all:
   python3 -c "import secrets; print(secrets.token_hex(32))"
   ```
 
-Everything else in `.env.example` (email, bot protection, DMR, Net Repository — see [below](#setting-up-a-net-repository-api-token)) is optional and can be added later; the app runs fine without any of it.
+Everything else is optional. Email, bot protection and Net Repository are set later in the app, on the **System** page.
 
 ## 6. Create the schema
 
@@ -75,11 +75,11 @@ uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 
 Open **http://127.0.0.1:8000**.
 
-## 8. Create your account
+## 8. Sign in and create your organization
 
-Click **Register**. The first account ever created on an instance is automatically approved and made a Super Admin — no one else exists yet to approve it.
+The first start prints a sign-in for the `ADMIN` account in the terminal. Sign in with it and change the password and email under **Account**.
 
-You'll also be asked to create or join an **Organization** — nets, sessions, and check-ins are scoped per-organization, so pick **Create new**, give it a name and a website URL, and you're in.
+You land on the **System** page, which runs the site. Nets belong to an **Organization**, so create one: under **Account → Organizations**, enter a name and website and click **Ask to create**, then approve it on **System → Organizations**. **Net Control** in the sidebar then takes you to its nets.
 
 ## 9. Log your first net
 
@@ -92,19 +92,19 @@ That's the core loop. Everything else — sharing, scheduling, activations, DMR 
 
 ## What's next?
 
-- **Brand it** — Admin → Branding: organization name, tagline, logo.
-- **Add your team** — Admin → Organization → **Add Operator** creates an account directly (they get an email to set their own password), or have them self-register and approve them from the same page.
+- **Brand it** — System → Branding for the whole site; Admin → Organization for your own organization's name, tagline and logo.
+- **Add your team** — Admin → Operators → **Add Operator** creates an account directly (they get an email to set their own password), or have them self-register and approve them from the same page.
 - **List a net publicly** — check **List in Public Net Directory** on a net's Edit form; it shows up at `/directory` with no login required.
-- **Turn on email** — fill in `SMTP_*` in `.env` so approvals, reminders, and notifications actually send.
-- **Turn on bot protection** — set `CAPTCHA_PROVIDER` in `.env` (Turnstile, reCAPTCHA, or the self-contained ALTCHA — see `.env.example`).
+- **Turn on email** — fill in System → Email so approvals, reminders, and notifications actually send.
+- **Turn on bot protection** — System → Bot Protection (Turnstile, reCAPTCHA, or the self-contained ALTCHA).
 - **Go to production** — systemd service, Apache + Let's Encrypt, and the branching model for a stable + testing instance are all in the README's [Deployment](README.md#deployment) section.
 
 ## Setting Up a Net Repository API Token
 
 [Net Repository](https://github.com/LadyHwesta/Net-Repository) is a separate, community-run central directory — nets you've listed in your own Public Net Directory can also be pushed there so they're discoverable beyond this one instance. It's entirely optional.
 
-1. **Point at an instance.** Set `NET_REPOSITORY_URL` in `.env` to the Net Repository instance you want to publish to (ask its admin for the URL, or run your own from the [Net Repository repo](https://github.com/LadyHwesta/Net-Repository)), then restart the app. Leave it blank to keep this feature off entirely — nothing is sent anywhere.
-2. **Request a key.** In the app, go to **Admin → Net Repository**, fill in a name (shown to that instance's admin for review), and click **Request API Key**.
+1. **Point at an instance.** On **System → Net Repository**, enter the address of the Net Repository instance you want to publish to (ask its admin for the URL, or run your own from the [Net Repository repo](https://github.com/LadyHwesta/Net-Repository)) and save. Leave it blank to keep this feature off entirely — nothing is sent anywhere.
+2. **Request a key.** On the same page, fill in a name (shown to that instance's admin for review), and click **Request API Key**.
 3. **Wait for approval.** This enters that Net Repository instance's moderation queue. Come back and click **Check Status** any time — once approved, the key is stored automatically. No `.env` edit or restart needed.
 4. **Publish a net.** Check **List in Public Net Directory** on any net's Edit form (and optionally fill in Band/Mode/CTCSS Tone/Region/State/Website) — every save from then on pushes the current details to Net Repository automatically.
 

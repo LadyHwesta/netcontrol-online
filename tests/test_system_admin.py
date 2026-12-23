@@ -158,6 +158,14 @@ class TestDeleteOrganization:
         client.patch(f"/orgs/{real_id}/members/{client.get('/auth/me', headers=auth(left)).json()['id']}/approve", headers=auth(owner))
         assert client.get("/auth/me", headers=auth(left)).json()["current_org_id"] == real_id
 
+    def test_someone_only_waiting_elsewhere_counts_as_left_without(self, client):
+        token = _system_admin(client)
+        _org(client, token, "W1A", "real")
+        extra_id, _ = _org(client, token, "W2B", "default")
+        client.post("/orgs/join", json={"org_slug": "real"}, headers=auth(login(client, "W2B")))
+        resp = client.delete(f"/admin/organizations/{extra_id}", headers=auth(token))
+        assert resp.json()["left_without_org"] == ["W2B"]
+
 
 class TestCurrentOrganization:
     def test_rejected_registration_leaves_no_way_into_that_organization(self, client):

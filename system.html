@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>System — NetControl Online</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%230a0a1a'/%3E%3Cline x1='256' y1='256' x2='256' y2='120' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Cline x1='256' y1='256' x2='146' y2='336' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Cline x1='256' y1='256' x2='366' y2='336' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Ccircle cx='256' cy='120' r='34' fill='%230099ff'/%3E%3Ccircle cx='146' cy='336' r='34' fill='%230099ff'/%3E%3Ccircle cx='366' cy='336' r='34' fill='%230099ff'/%3E%3Ccircle cx='256' cy='256' r='52' fill='%23ff9900'/%3E%3Ccircle cx='256' cy='256' r='17' fill='%230a0a1a'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;600;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/app.css?v=38">
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#0a0a1a" />
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <script>(function(){var t=localStorage.getItem('nt_theme');if(t)document.documentElement.dataset.theme=t;var l=localStorage.getItem('nt_lang');if(l&&l!=='en')document.documentElement.lang=l;})();</script>
+</head>
+<body>
+<div id="toast"></div>
+<div id="sidebar-overlay" onclick="closeSidebar()"></div>
+<div id="app">
+  <header>
+    <div class="header-lcars">
+      <button id="menu-btn" onclick="toggleSidebar()" aria-label="Toggle menu" style="background:none;border:none;cursor:pointer;color:#000;font-size:20px;padding:2px 4px;line-height:1">☰</button>
+      <img id="header-logo" src="/logo" alt="" style="max-height:36px;max-width:120px;display:none;border-radius:4px;object-fit:contain"
+        onerror="this.style.display='none'" onload="this.style.display=''" />
+      <span id="header-antenna" style="font-size:18px"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%230a0a1a'/%3E%3Cline x1='256' y1='256' x2='256' y2='120' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Cline x1='256' y1='256' x2='146' y2='336' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Cline x1='256' y1='256' x2='366' y2='336' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Ccircle cx='256' cy='120' r='34' fill='%230099ff'/%3E%3Ccircle cx='146' cy='336' r='34' fill='%230099ff'/%3E%3Ccircle cx='366' cy='336' r='34' fill='%230099ff'/%3E%3Ccircle cx='256' cy='256' r='52' fill='%23ff9900'/%3E%3Ccircle cx='256' cy='256' r='17' fill='%230a0a1a'/%3E%3C/svg%3E" width="18" height="18" style="display:block;border-radius:22%;vertical-align:middle" alt=""></span>
+      <div>
+        <h1 id="header-title"><span>NetControl Online</span></h1>
+        <div id="header-tagline" style="display:none;font-size:11px;font-weight:600;letter-spacing:.04em;margin-top:-2px"></div>
+      </div>
+    </div>
+    <div id="org-banner" style="display:none"></div>
+  </header>
+  <main>
+    <nav id="sidebar">
+      <div id="sidebar-top">
+        <div id="sidebar-user-info">
+          <span data-i18n="Signed in as">Signed in as</span> <strong id="sidebar-callsign"></strong>
+        </div>
+        <select id="theme-select" class="btn btn-ghost btn-sm" onchange="saveTheme(this.value)" title="Theme">
+          <option value="lcars">LCARS</option>
+          <option value="dark">Dark</option>
+          <option value="light">Light</option>
+          <option value="high-contrast">High Contrast</option>
+          <option value="pink">Pink</option>
+          <option value="purple">Purple</option>
+          <option value="blue">Blue</option>
+          <option value="matrix">Matrix</option>
+          <option value="earth">Earth</option>
+          <option value="system">System</option>
+        </select>
+        <select id="lang-select" class="lang-select btn btn-ghost btn-sm" onchange="saveLang(this.value)" title="Language" style="display:none">
+          <option value="en">English</option>
+        </select>
+        <a id="i18n-credit" class="i18n-credit" href="https://github.com/argosopentech/argos-translate" target="_blank" rel="noopener"
+          style="display:none" title="This page's translation is machine-generated">🌐 via Argos Translate</a>
+        <button class="btn btn-ghost btn-sm" id="sidebar-logout-btn" onclick="logout()"><span class="sb-icon">🚪</span><span class="sb-label" data-i18n="Logout">Logout</span></button>
+      </div>
+      <div class="sidebar-section" data-i18n="Manage">Manage</div>
+      <a class="sidebar-btn" id="sys-nav-orgs" href="#orgs" data-i18n="🏛️ Organizations">🏛️ Organizations</a>
+      <a class="sidebar-btn" id="sys-nav-people" href="#people" data-i18n="👥 People">👥 People</a>
+      <a class="sidebar-btn" id="sys-nav-nets" href="#nets" data-i18n="📻 Nets">📻 Nets</a>
+      <div class="sidebar-section" data-i18n="Settings">Settings</div>
+      <a class="sidebar-btn" id="sys-nav-site" href="#site" data-i18n="🌍 Site">🌍 Site</a>
+      <a class="sidebar-btn" id="sys-nav-email" href="#email" data-i18n="📧 Email">📧 Email</a>
+      <a class="sidebar-btn" id="sys-nav-captcha" href="#captcha" data-i18n="🛡️ Bot Protection">🛡️ Bot Protection</a>
+      <a class="sidebar-btn" id="sys-nav-push" href="#push" data-i18n="🔔 Notifications">🔔 Notifications</a>
+      <a class="sidebar-btn" id="sys-nav-netrepo" href="#netrepo" data-i18n="🌐 Net Repository">🌐 Net Repository</a>
+      <a class="sidebar-btn" id="sys-nav-branding" href="#branding" data-i18n="🎨 Branding">🎨 Branding</a>
+      <a class="sidebar-btn" id="sys-nav-announce" href="#announce" data-i18n="📢 Announcements">📢 Announcements</a>
+      <div class="sidebar-section" data-i18n="Server">Server</div>
+      <a class="sidebar-btn" id="sys-nav-dbstats" href="#dbstats" data-i18n="🗄️ Database">🗄️ Database</a>
+      <div class="sidebar-section" data-i18n="You">You</div>
+      <a class="sidebar-btn" id="nav-nets" href="/" style="display:none" data-i18n="📻 Net Control">📻 Net Control</a>
+      <a class="sidebar-btn" href="/tokens" data-i18n="⚙️ Account">⚙️ Account</a>
+      <a class="sidebar-btn" href="/help" data-i18n="❓ Help">❓ Help</a>
+    </nav>
+    <div id="content">
+      <h2 class="section-title" id="sys-title" data-i18n="System">System</h2>
+
+      <section id="sys-orgs" style="display:none">
+        <div class="card" id="sys-attention" style="margin-bottom:16px;display:none">
+          <h3 style="margin:0 0 8px;font-size:14px;color:var(--text-muted)" data-i18n="NEEDS ATTENTION">NEEDS ATTENTION</h3>
+          <div id="sys-attention-list"></div>
+        </div>
+        <div class="card" style="margin-bottom:16px">
+          <h3 style="margin:0 0 8px;font-size:14px;color:var(--text-muted)" data-i18n="WAITING FOR APPROVAL">WAITING FOR APPROVAL</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 12px" data-i18n="New organizations someone has asked to create. Check the website before approving. People who ask to join an existing organization are approved by its own admins.">New organizations someone has asked to create. Check the website before approving. People who ask to join an existing organization are approved by its own admins.</p>
+          <div id="sys-new-orgs"><p class="text-muted" data-i18n="Loading…">Loading…</p></div>
+        </div>
+        <div class="card">
+          <h3 style="margin:0 0 8px;font-size:14px;color:var(--text-muted)" data-i18n="ALL ORGANIZATIONS">ALL ORGANIZATIONS</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 12px" data-i18n="Each organization's own admins run its members, nets and settings. You can delete one here once it has no nets.">Each organization's own admins run its members, nets and settings. You can delete one here once it has no nets.</p>
+          <div class="tbl-wrap" style="overflow-x:auto">
+            <table class="tbl">
+              <thead><tr><th data-i18n="Name">Name</th><th data-i18n="Members">Members</th><th data-i18n="Pending">Pending</th><th data-i18n="Nets">Nets</th><th data-i18n="Registration">Registration</th><th data-i18n="Created">Created</th><th></th></tr></thead>
+              <tbody id="sys-orgs-tbody"></tbody>
+            </table>
+          </div>
+          <div class="empty" id="sys-orgs-empty" style="display:none"><p data-i18n="No organizations yet. Add a person and create their organization on the People page, or wait for someone to register one.">No organizations yet. Add a person and create their organization on the People page, or wait for someone to register one.</p></div>
+        </div>
+      </section>
+      <section id="sys-people" style="display:none">
+        <div class="card" style="margin-bottom:16px">
+          <h3 style="margin:0 0 8px;font-size:14px;color:var(--text-muted)" data-i18n="ADD A PERSON">ADD A PERSON</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 12px" data-i18n="Create an account directly — useful for seeding an organization with existing operators. They're approved immediately and receive an email with a link to set their own password.">
+            Create an account directly — useful for seeding an organization with existing operators.
+            They're approved immediately and receive an email with a link to set their own password.
+          </p>
+          <div id="addop-org-picker" style="margin-bottom:12px">
+            <div class="form-group">
+              <label data-i18n="Organization">Organization</label>
+              <select class="form-control" id="addop-org-select" onchange="onAddOpOrgChange()"></select>
+            </div>
+            <div id="addop-neworg-fields" style="display:none">
+              <div class="form-row">
+                <div class="form-group">
+                  <label data-i18n="New Organization Name">New Organization Name</label>
+                  <input class="form-control" id="addop-neworg-name" placeholder="Example ARES Group" />
+                </div>
+                <div class="form-group">
+                  <label data-i18n="Website URL">Website URL</label>
+                  <input class="form-control" id="addop-neworg-website" placeholder="https://example.org" />
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label data-i18n="Callsign">Callsign</label>
+              <input class="form-control" id="addop-callsign" placeholder="W1AW" style="text-transform:uppercase" />
+            </div>
+            <div class="form-group">
+              <label data-i18n="Name">Name</label>
+              <input class="form-control" id="addop-name" placeholder="Operator name" data-i18n-placeholder="Operator name" />
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label data-i18n="Email">Email</label>
+              <input class="form-control" id="addop-email" type="email" placeholder="you@example.com" />
+            </div>
+            <div class="form-group">
+              <label><span data-i18n="GMRS Callsign">GMRS Callsign</span> <span class="text-muted" style="font-size:11px" data-i18n="(optional)">(optional)</span></label>
+              <input class="form-control" id="addop-gmrs" placeholder="WRXX123" style="text-transform:uppercase" />
+            </div>
+            <div class="form-group">
+              <label data-i18n="Role">Role</label>
+              <select class="form-control" id="addop-role">
+                <option value="member" data-i18n="Net Control Op">Net Control Op</option>
+                <option value="admin" data-i18n="Org Admin">Org Admin</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="addPerson(this)" data-i18n="+ Add Operator">+ Add Operator</button>
+        </div>
+        <div class="card" style="margin-bottom:16px">
+          <h3 style="margin:0 0 8px;font-size:14px;color:var(--text-muted)" data-i18n="ACCOUNTS NOT ACTIVE">ACCOUNTS NOT ACTIVE</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 12px" data-i18n="Approving here also approves their requests to join organizations, so only use it when the organization has no admin who can.">Approving here also approves their requests to join organizations, so only use it when the organization has no admin who can.</p>
+          <div id="admin-pending-list"><p class="text-muted" data-i18n="Loading…">Loading…</p></div>
+        </div>
+        <div class="card" style="margin-bottom:16px">
+          <h3 style="margin:0 0 8px;font-size:14px;color:var(--text-muted)" data-i18n="ALL ACCOUNTS">ALL ACCOUNTS</h3>
+          <div style="overflow-x:auto">
+            <table class="tbl">
+              <thead><tr><th data-i18n="Callsign">Callsign</th><th data-i18n="Name">Name</th><th data-i18n="Email">Email</th><th data-i18n="Organization">Organization</th><th data-i18n="Status">Status</th><th data-i18n="Notify">Notify</th><th data-i18n="Registered">Registered</th><th></th></tr></thead>
+              <tbody id="admin-users-tbody"></tbody>
+            </table>
+          </div>
+          <div class="empty" id="admin-users-empty" style="display:none"><p data-i18n="No users found.">No users found.</p></div>
+        </div>
+        <div class="card" style="margin-bottom:16px">
+          <h3 style="margin:0 0 8px;font-size:14px;color:var(--text-muted)" data-i18n="ADD USER TO ANOTHER ORGANIZATION">ADD USER TO ANOTHER ORGANIZATION</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 12px" data-i18n="Adds a user to an additional organization without touching their existing memberships — for an operator who legitimately needs to work across more than one org.">
+            Adds a user to an additional organization without touching their existing memberships — for an operator who legitimately needs to work across more than one org.
+          </p>
+          <div class="form-row">
+            <div class="form-group">
+              <label data-i18n="User">User</label>
+              <select class="form-control" id="addmembership-user-select"></select>
+            </div>
+            <div class="form-group">
+              <label data-i18n="Organization To Add">Organization To Add</label>
+              <select class="form-control" id="addmembership-org-select"></select>
+            </div>
+            <div class="form-group">
+              <label data-i18n="Role">Role</label>
+              <select class="form-control" id="addmembership-role-select">
+                <option value="member" data-i18n="Net Control Op">Net Control Op</option>
+                <option value="admin" data-i18n="Org Admin">Org Admin</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="submitAddMembership(this)" data-i18n="Add to Organization">Add to Organization</button>
+        </div>
+        <div class="card" style="margin-bottom:16px">
+          <h3 style="margin:0 0 8px;font-size:14px;color:var(--text-muted)" data-i18n="MOVE A USER">MOVE A USER</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 12px" data-i18n="Moves a user into a different organization — removes their membership in every other organization they belong to.">
+            Moves a user into a different organization — removes their membership in every other organization they belong to.
+          </p>
+          <div class="form-row">
+            <div class="form-group">
+              <label data-i18n="User">User</label>
+              <select class="form-control" id="reassign-user-select"></select>
+            </div>
+            <div class="form-group">
+              <label data-i18n="Target Organization">Target Organization</label>
+              <select class="form-control" id="reassign-user-org-select"></select>
+            </div>
+            <div class="form-group">
+              <label data-i18n="Role">Role</label>
+              <select class="form-control" id="reassign-user-role-select">
+                <option value="member" data-i18n="Net Control Op">Net Control Op</option>
+                <option value="admin" data-i18n="Org Admin">Org Admin</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="submitReassignUser(this)" data-i18n="Move User">Move User</button>
+        </div>
+      </section>
+      <section id="sys-nets" style="display:none">
+        <div class="card">
+          <h3 style="margin:0 0 8px;font-size:14px;color:var(--text-muted)" data-i18n="MOVE A NET">MOVE A NET</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 12px" data-i18n="Moves a net (with its sessions and history) into a different organization. Ownership and sharing are left unchanged.">
+            Moves a net (with its sessions and history) into a different organization. Ownership and sharing are left unchanged.
+          </p>
+          <div class="form-group">
+            <label data-i18n="Filter By Current Organization">Filter By Current Organization</label>
+            <select class="form-control" id="reassign-net-org-filter" onchange="filterReassignNets()"></select>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label data-i18n="Net">Net</label>
+              <select class="form-control" id="reassign-net-select"></select>
+            </div>
+            <div class="form-group">
+              <label data-i18n="Target Organization">Target Organization</label>
+              <select class="form-control" id="reassign-net-org-select"></select>
+            </div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="submitReassignNet(this)" data-i18n="Move Net">Move Net</button>
+        </div>
+        <div class="card" style="margin-top:16px">
+          <h3 style="margin:0 0 8px;font-size:14px;color:var(--text-muted)" data-i18n="REASSIGN NET OWNER">REASSIGN NET OWNER</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 12px" data-i18n="Changes who owns a net. The new owner must already be an approved member of the net's organization.">
+            Changes who owns a net. The new owner must already be an approved member of the net's organization.
+          </p>
+          <div class="form-group">
+            <label data-i18n="Filter By Current Organization">Filter By Current Organization</label>
+            <select class="form-control" id="reassign-owner-net-org-filter" onchange="filterReassignOwnerNets()"></select>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label data-i18n="Net">Net</label>
+              <select class="form-control" id="reassign-owner-net-select" onchange="onReassignOwnerNetChange()"></select>
+            </div>
+            <div class="form-group">
+              <label data-i18n="New Owner">New Owner</label>
+              <select class="form-control" id="reassign-owner-user-select"></select>
+            </div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="submitReassignNetOwner(this)" data-i18n="Change Owner">Change Owner</button>
+        </div>
+      </section>
+      <section id="sys-site" style="display:none">
+        <div class="card" style="margin-bottom:16px">
+          <h3 style="margin:0 0 8px;font-size:14px;color:var(--text-muted)" data-i18n="SITE">SITE</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 12px" data-i18n="Addresses and basics for the whole site.">Addresses and basics for the whole site.</p>
+          <div class="sys-notices" data-group="site"></div>
+          <div class="sys-form" data-group="site"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+            <button class="btn btn-primary btn-sm" onclick="saveSettings('site', this)" data-i18n="Save">Save</button>
+          </div>
+        </div>
+      </section>
+      <section id="sys-email" style="display:none">
+        <div class="card" style="margin-bottom:16px">
+          <h3 style="margin:0 0 8px;font-size:14px;color:var(--text-muted)" data-i18n="EMAIL">EMAIL</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 12px" data-i18n="Used for address checks, approvals, invitations, password resets and reminders. Save before sending a test.">Used for address checks, approvals, invitations, password resets and reminders. Save before sending a test.</p>
+          <div class="sys-notices" data-group="email"></div>
+          <div class="sys-form" data-group="email"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+            <button class="btn btn-primary btn-sm" onclick="saveSettings('email', this)" data-i18n="Save">Save</button>
+            <button class="btn btn-ghost btn-sm" onclick="sendTestEmail(this)" data-i18n="Send a test email to me">Send a test email to me</button>
+          </div>
+        </div>
+      </section>
+      <section id="sys-captcha" style="display:none">
+        <div class="card" style="margin-bottom:16px">
+          <h3 style="margin:0 0 8px;font-size:14px;color:var(--text-muted)" data-i18n="BOT PROTECTION">BOT PROTECTION</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 12px" data-i18n="Adds a check to the sign-in and registration forms. After turning it on, try signing in from a private window before you sign out here.">Adds a check to the sign-in and registration forms. After turning it on, try signing in from a private window before you sign out here.</p>
+          <div class="sys-notices" data-group="captcha"></div>
+          <div class="sys-form" data-group="captcha"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+            <button class="btn btn-primary btn-sm" onclick="saveSettings('captcha', this)" data-i18n="Save">Save</button>
+          </div>
+        </div>
+      </section>
+      <section id="sys-push" style="display:none">
+        <div class="card" style="margin-bottom:16px">
+          <h3 style="margin:0 0 8px;font-size:14px;color:var(--text-muted)" data-i18n="NOTIFICATIONS">NOTIFICATIONS</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 12px" data-i18n="Lets people get browser notifications before their shift. It needs a pair of keys, which this page can make for you.">Lets people get browser notifications before their shift. It needs a pair of keys, which this page can make for you.</p>
+          <div class="sys-notices" data-group="push"></div>
+          <div class="sys-form" data-group="push"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+            <button class="btn btn-primary btn-sm" onclick="saveSettings('push', this)" data-i18n="Save">Save</button>
+            <button class="btn btn-ghost btn-sm" onclick="createPushKeys(this)" data-i18n="Make new keys">Make new keys</button>
+          </div>
+        </div>
+      </section>
+      <section id="sys-netrepo" style="display:none">
+        <div class="card" style="margin-bottom:16px">
+          <h3 style="margin:0 0 8px;font-size:14px;color:var(--text-muted)" data-i18n="NET REPOSITORY">NET REPOSITORY</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 12px" data-i18n="Sends publicly listed nets to a shared directory.">Sends publicly listed nets to a shared directory.</p>
+          <div class="sys-notices" data-group="netrepo"></div>
+          <div class="sys-form" data-group="netrepo"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+            <button class="btn btn-primary btn-sm" onclick="saveSettings('netrepo', this)" data-i18n="Save">Save</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3 style="margin:0 0 10px;font-size:14px;color:var(--text-muted)" data-i18n="NET REPOSITORY">NET REPOSITORY</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 14px">
+            <span data-i18n="Pushes nets with">Pushes nets with</span> <strong data-i18n="List in Public Net Directory">List in Public Net Directory</strong> <span data-i18n="enabled to">enabled to</span>
+            <a href="https://github.com/LadyHwesta/Net-Repository" target="_blank" style="color:var(--lc-orange)">Net Repository</a>,
+            <span data-i18n="a separate, community-run central directory.">a separate, community-run central directory.</span>
+          </p>
+
+          <div id="netrepo-status" style="font-size:13px;margin-bottom:14px">
+            <span class="text-muted" data-i18n="Checking…">Checking…</span>
+          </div>
+
+          <p id="netrepo-no-url-hint" class="text-muted" style="font-size:12px;display:none;margin-bottom:14px" data-i18n="Enter the address above first.">Enter the address above first.</p>
+
+          <div id="netrepo-request-form" style="display:none">
+            <div class="form-row">
+              <div class="form-group">
+                <label><span data-i18n="Name">Name</span> <span class="text-muted" style="font-size:11px" data-i18n="(shown to the Net Repository admin)">(shown to the Net Repository admin)</span></label>
+                <input class="form-control" id="netrepo-req-name" placeholder="e.g. King County ARES" />
+              </div>
+              <div class="form-group">
+                <label data-i18n="Contact Callsign">Contact Callsign</label>
+                <input class="form-control" id="netrepo-req-callsign" placeholder="W7XYZ" style="text-transform:uppercase" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label><span data-i18n="This Instance's URL">This Instance's URL</span> <span class="text-muted" style="font-size:11px" data-i18n="(optional)">(optional)</span></label>
+              <input class="form-control" id="netrepo-req-url" placeholder="https://your-instance.example.org" />
+            </div>
+            <div class="form-group">
+              <label><span data-i18n="Notes">Notes</span> <span class="text-muted" style="font-size:11px" data-i18n="(optional)">(optional)</span></label>
+              <input class="form-control" id="netrepo-req-notes" placeholder="Anything the reviewer should know" data-i18n-placeholder="Anything the reviewer should know" />
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="requestNetRepoKey()" data-i18n="Request API Key">Request API Key</button>
+          </div>
+
+          <div id="netrepo-pending-actions" style="display:none">
+            <button class="btn btn-ghost btn-sm" onclick="checkNetRepoKeyStatus()" data-i18n="🔄 Check Status">🔄 Check Status</button>
+          </div>
+
+          <div id="netrepo-key-reveal" style="display:none;margin-top:14px;background:var(--surface);border:1px solid var(--lc-orange);border-radius:6px;padding:12px">
+            <div style="font-size:12px;color:var(--lc-orange);font-weight:700;margin-bottom:6px" data-i18n="⚠ Copy this key now — it will not be shown again">⚠ Copy this key now — it will not be shown again</div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <code id="netrepo-key-value" style="flex:1;word-break:break-all;font-size:12px;color:var(--text)"></code>
+              <button class="btn btn-ghost btn-sm" onclick="copyNetRepoKey()" data-i18n="📋 Copy">📋 Copy</button>
+            </div>
+          </div>
+
+          <div id="netrepo-clear-actions" style="display:none;margin-top:8px">
+            <button class="btn btn-danger btn-sm" onclick="clearNetRepoKey()" data-i18n="Forget This Key">Forget This Key</button>
+          </div>
+        </div>
+      </section>
+      <section id="sys-branding" style="display:none">
+        <div class="card">
+          <h3 style="margin:0 0 14px;font-size:14px;color:var(--text-muted)" data-i18n="BRANDING">BRANDING</h3>
+          <div class="form-row">
+            <div class="form-group">
+              <label data-i18n="Organization Name">Organization Name</label>
+              <input class="form-control" id="branding-org-name" placeholder="e.g. King County ARES" />
+            </div>
+            <div class="form-group">
+              <label data-i18n="Website URL">Website URL</label>
+              <input class="form-control" id="branding-website-url" placeholder="https://your-club-website.org" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label data-i18n="Tagline / Subtitle">Tagline / Subtitle</label>
+            <input class="form-control" id="branding-tagline" placeholder="e.g. Served Agency: King County Emergency Management" />
+          </div>
+          <div class="form-group">
+            <label><span data-i18n="Logo">Logo</span> <span class="text-muted" style="font-size:11px" data-i18n="(PNG, JPG, GIF, WebP, or SVG — displayed in the header)">(PNG, JPG, GIF, WebP, or SVG — displayed in the header)</span></label>
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+              <img id="branding-logo-preview" src="/logo" style="max-height:48px;max-width:180px;display:none;border-radius:4px"
+                onerror="this.style.display='none'" onload="this.style.display=''" />
+              <input type="file" id="branding-logo-file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
+                style="font-size:13px;color:var(--text)" onchange="previewLogo(this)" />
+              <button class="btn btn-danger btn-sm" id="branding-logo-delete-btn" onclick="deleteLogo()" style="display:none" data-i18n="Remove Logo">Remove Logo</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:4px">
+            <button class="btn btn-primary btn-sm" onclick="saveBranding()" data-i18n="Save Branding">Save Branding</button>
+          </div>
+        </div>
+      </section>
+      <section id="sys-announce" style="display:none">
+        <div class="card">
+          <h3 style="margin:0 0 10px;font-size:14px;color:var(--text-muted)" data-i18n="LOGIN SCREEN MESSAGE">LOGIN SCREEN MESSAGE</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 12px" data-i18n="Shown to everyone on the login screen, before they sign in. Leave blank for none.">Shown to everyone on the login screen, before they sign in. Leave blank for none.</p>
+          <div class="form-group">
+            <textarea class="form-control" id="announce-login" rows="3" placeholder="e.g. Scheduled maintenance Saturday 8-9am Pacific"></textarea>
+          </div>
+        </div>
+        <div class="card">
+          <h3 style="margin:0 0 10px;font-size:14px;color:var(--text-muted)" data-i18n="POST-LOGIN WELCOME POPUP">POST-LOGIN WELCOME POPUP</h3>
+          <p class="text-muted" style="font-size:12px;margin:0 0 12px" data-i18n="Shown as a dismissible popup right after signing in. Each user sees it once per message — editing the text makes it pop up again for everyone. Leave blank for none.">Shown as a dismissible popup right after signing in. Each user sees it once per message — editing the text makes it pop up again for everyone. Leave blank for none.</p>
+          <div class="form-group">
+            <textarea class="form-control" id="announce-popup" rows="4" placeholder="e.g. Welcome! Please review the updated net script before Tuesday's net."></textarea>
+          </div>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="saveAnnouncements()" data-i18n="Save Announcements">Save Announcements</button>
+      </section>
+      <section id="sys-dbstats" style="display:none">
+        <div class="card">
+          <h3 style="margin:0 0 10px;font-size:14px;color:var(--text-muted)" data-i18n="DATABASE">DATABASE</h3>
+          <div id="dbstats-sqlite-note" class="text-muted" style="font-size:12px;display:none" data-i18n="This instance is running on SQLite — connection/query stats only apply to Postgres deployments.">
+            This instance is running on SQLite — connection/query stats only apply to Postgres deployments.
+          </div>
+          <div id="dbstats-summary" style="display:none;gap:24px;flex-wrap:wrap;margin-bottom:14px">
+            <div>
+              <div class="text-muted" style="font-size:11px" data-i18n="DATABASE SIZE">DATABASE SIZE</div>
+              <div id="dbstats-size" style="font-size:20px;font-weight:700"></div>
+            </div>
+            <div>
+              <div class="text-muted" style="font-size:11px" data-i18n="CONNECTIONS">CONNECTIONS</div>
+              <div id="dbstats-connections" style="font-size:20px;font-weight:700"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" id="dbstats-tables-card" style="display:none">
+          <h3 style="margin:0 0 10px;font-size:14px;color:var(--text-muted)" data-i18n="LARGEST TABLES">LARGEST TABLES</h3>
+          <div style="overflow-x:auto">
+            <table class="tbl" id="dbstats-tables-table">
+              <thead><tr><th data-i18n="Table">Table</th><th data-i18n="Size">Size</th><th data-i18n="Rows (est.)">Rows (est.)</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" id="dbstats-slow-card" style="display:none">
+          <h3 style="margin:0 0 10px;font-size:14px;color:var(--text-muted)" data-i18n="SLOWEST QUERIES">SLOWEST QUERIES</h3>
+          <p id="dbstats-slow-note" class="text-muted" style="font-size:11px;display:none;margin:0 0 10px"></p>
+          <div style="overflow-x:auto">
+            <table class="tbl" id="dbstats-slow-table" style="display:none">
+              <thead><tr><th data-i18n="Query">Query</th><th data-i18n="Calls">Calls</th><th data-i18n="Avg (ms)">Avg (ms)</th><th data-i18n="Total (ms)">Total (ms)</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+    </div><!-- /content -->
+  </main>
+  <footer id="app-footer">
+    <span data-i18n="Powered by">Powered by</span> <a href="https://github.com/LadyHwesta/netcontrol-online" target="_blank" rel="noopener">NetControl Online</a>
+    &bull; &copy; <span id="app-footer-year"></span> NetControl Online
+    &bull; <a href="https://github.com/LadyHwesta/netcontrol-online/blob/main/LICENSE" target="_blank" rel="noopener" data-i18n="Open Source (GPLv3)">Open Source (GPLv3)</a>
+  </footer>
+  <script>document.getElementById('app-footer-year').textContent = new Date().getFullYear();</script>
+</div>
+<script src="/static/js/state.js?v=25"></script>
+<script src="/static/js/utils.js?v=24"></script>
+<script src="/static/js/auth.js?v=42"></script>
+<script src="/static/js/theme.js?v=1"></script>
+<script src="/static/js/i18n.js?v=4"></script>
+<script src="/static/js/branding.js?v=25"></script>
+<script src="/static/js/system.js?v=1"></script>
+<script src="/static/js/pwa.js?v=2"></script>
+</body>
+</html>
