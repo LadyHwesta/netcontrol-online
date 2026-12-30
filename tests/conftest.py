@@ -59,6 +59,11 @@ os.environ["SUPPORT_EMAIL"] = ""
 os.environ["NET_REPOSITORY_URL"] = ""
 os.environ["NET_REPOSITORY_API_KEY"] = ""
 
+# No looking up places on the map over the internet (storm_places.py). Its own
+# tests put pretend answers in.
+for _name in ("PLACE_SEARCH_URL", "ROAD_SEARCH_URL", "ADDRESS_SEARCH_URL"):
+    os.environ[_name] = ""
+
 # Default admin seeding (issue follow-up, bootstrap.py) is a *production*
 # bootstrap concern -- disabled for the whole suite so every existing test's
 # "register() as the first user in this test's fresh DB -> instantly

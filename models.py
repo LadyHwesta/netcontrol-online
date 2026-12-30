@@ -791,6 +791,7 @@ class StormReport(Base):
     exact_location = Column(String(300), nullable=True)
     lat = Column(Float, nullable=True)
     lon = Column(Float, nullable=True)
+    point_rough = Column(Boolean, default=False, server_default="false", nullable=False)   # found from a town's or road's name: near it, not the spot
     notes = Column(Text, nullable=True)
     urgent = Column(Boolean, default=False, nullable=False)
     observed_at = Column(UTCDateTime, nullable=False)          # when it was seen, not when it was called in

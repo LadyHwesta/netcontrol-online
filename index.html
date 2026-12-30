@@ -1363,7 +1363,7 @@
                   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:flex-end">
                     <div class="form-group mb-0" style="flex:1;min-width:140px">
                       <label for="storm-place" style="font-size:11px" data-i18n="🌐 Nearest town or crossroads * (public)">🌐 Nearest town or crossroads * (public)</label>
-                      <input class="form-control" id="storm-place" placeholder="Hwy 116 at Covey Rd, Forestville" data-i18n-placeholder="Hwy 116 at Covey Rd, Forestville" style="font-size:13px" maxlength="200" />
+                      <input class="form-control" id="storm-place" placeholder="Hwy 116 at Covey Rd, Forestville" data-i18n-placeholder="Hwy 116 at Covey Rd, Forestville" style="font-size:13px" maxlength="200" oninput="onStormPlaceInput()" onchange="findStormPlace('place')" />
                     </div>
                     <div class="form-group mb-0" style="flex:2;min-width:200px">
                       <label for="storm-description" style="font-size:11px" data-i18n="🌐 What they saw (public)">🌐 What they saw (public)</label>
@@ -1373,7 +1373,10 @@
                   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:flex-end">
                     <div class="form-group mb-0" style="flex:1;min-width:140px">
                       <label for="storm-exact" id="storm-exact-label" style="font-size:11px"></label>
-                      <input class="form-control" id="storm-exact" placeholder="Address or directions" data-i18n-placeholder="Address or directions" style="font-size:13px" maxlength="300" />
+                      <div style="display:flex;gap:6px">
+                        <input class="form-control" id="storm-exact" placeholder="Address, coordinates or directions" data-i18n-placeholder="Address, coordinates or directions" style="font-size:13px;flex:1;min-width:0" maxlength="300" onchange="findStormPlace('exact', true)" />
+                        <button type="button" class="btn btn-ghost btn-sm" onclick="findStormPlace('exact')" style="font-size:11px;white-space:nowrap" data-i18n="Find on map">Find on map</button>
+                      </div>
                     </div>
                     <div class="form-group mb-0" style="flex:2;min-width:200px">
                       <label for="storm-notes" style="font-size:11px" data-i18n="🔒 Notes for net control">🔒 Notes for net control</label>
@@ -1381,9 +1384,10 @@
                     </div>
                   </div>
                   <div style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:6px">
-                    <span id="storm-point"></span>
+                    <span id="storm-point" role="status" style="min-width:0;overflow-wrap:anywhere"></span>
                     <button class="btn btn-ghost btn-sm" id="storm-point-clear" onclick="setStormPoint(null)" style="font-size:11px;padding:2px 8px" data-i18n="Remove point">Remove point</button>
                   </div>
+                  <div id="storm-choices" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px;margin-bottom:6px"></div>
                   <div id="storm-map" style="height:260px;border-radius:8px;overflow:hidden;margin-bottom:10px;z-index:0"></div>
                   <div style="display:flex;gap:8px;flex-wrap:wrap">
                     <button class="btn btn-primary btn-sm" id="storm-save" onclick="saveStormReport(false)"></button>
@@ -1835,8 +1839,8 @@
   <script src="/static/js/sessions.js?v=41"></script>
   <script src="/static/js/checkins.js?v=51"></script>
   <script src="/static/js/repeat.js?v=1"></script>
-  <script src="/static/js/storm-map.js?v=2"></script>
-  <script src="/static/js/storm.js?v=3"></script>
+  <script src="/static/js/storm-map.js?v=3"></script>
+  <script src="/static/js/storm.js?v=4"></script>
   <script src="/static/js/storm-shifts.js?v=1"></script>
   <script src="/static/js/paper.js?v=6"></script>
   <script src="/static/js/history.js?v=23"></script>

@@ -19,10 +19,11 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import storm_places
 from database import get_db
 from models import Net, NetSession, Organization, StormReport, User, utcnow
-from routers.deps import get_current_user
-from routers.helpers import STATIC_DIR, _get_session_for_user
+from routers.deps import get_current_user, limiter
+from routers.helpers import STATIC_DIR, _get_net_for_user, _get_session_for_user
 from routers.orgs import _org_to_out
 from routers.public import _inject_seo_meta
 from routers.schemas import OrganizationOut
@@ -61,6 +62,7 @@ class StormReportIn(BaseModel):
     exact_location: Optional[str] = Field(None, max_length=300)
     lat: Optional[float] = Field(None, ge=-90, le=90)
     lon: Optional[float] = Field(None, ge=-180, le=180)
+    point_rough: bool = False
     notes: Optional[str] = Field(None, max_length=2000)
     urgent: bool = False
     observed_at: Optional[datetime] = None   # none = now
@@ -90,6 +92,7 @@ class StormReportIn(BaseModel):
             self.measured = False
         if (self.lat is None) != (self.lon is None):
             raise ValueError("Latitude and longitude go together")
+        self.point_rough = self.point_rough and self.lat is not None
         self.callsign = self.callsign.upper()
         return self
 
@@ -124,6 +127,7 @@ class StormReportOut(BaseModel):
     exact_location: Optional[str]
     lat: Optional[float]
     lon: Optional[float]
+    point_rough: bool
     notes: Optional[str]
     urgent: bool
     observed_at: datetime
@@ -256,6 +260,71 @@ async def set_storm_report_status(report_id: int, data: StormReportStatus, curre
     return report
 
 
+class PlaceToFind(BaseModel):
+    text: str = Field(max_length=300)
+    lat: Optional[float] = Field(None, ge=-90, le=90)      # the middle of the map, if it shows an area worth searching
+    lon: Optional[float] = Field(None, ge=-180, le=180)
+    coordinates_only: bool = False   # read it if it's coordinates or a grid square, and send it nowhere
+
+
+class FoundPlace(BaseModel):
+    lat: float
+    lon: float
+    label: str
+    rough: bool   # the middle of a town or somewhere along a road, not the spot
+
+
+class FoundPlaces(BaseModel):
+    places: list[FoundPlace]
+    anywhere: bool = False      # nothing says which part of the country to look in, so these are guesses
+    unavailable: bool = False   # the search didn't answer, which isn't the same as finding nothing
+
+
+class MapArea(BaseModel):
+    west: float
+    south: float
+    east: float
+    north: float
+
+
+async def _net_area(net: Net) -> Optional[dict]:
+    try:
+        return await storm_places.area_of(net.region, net.state)
+    except storm_places.Unreachable:
+        return None
+
+
+@router.get("/nets/{net_id}/storm-area", response_model=Optional[MapArea])
+async def storm_area(net_id: int, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """The net's own county or region, for a map that has nowhere to start."""
+    area = await _net_area(await _get_net_for_user(net_id, current_user, db))
+    return dict(zip(("west", "south", "east", "north"), area["box"])) if area else None
+
+
+# POST, so that what was typed doesn't end up in the web server's log.
+@router.post("/nets/{net_id}/storm-places", response_model=FoundPlaces)
+@limiter.limit("60/minute")
+async def find_storm_place(request: Request, net_id: int, data: PlaceToFind, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Where on the map what a station said is likely to be."""
+    net = await _get_net_for_user(net_id, current_user, db)
+    if not net.storm_watch:
+        raise HTTPException(400, "Storm Watch isn't turned on for this net")
+    if data.coordinates_only:
+        point = storm_places.read_coordinates(data.text)
+        return FoundPlaces(places=[point] if point else [])
+    area = await _net_area(net)
+    if data.lat is not None and data.lon is not None:
+        here = {"lat": round(data.lat, 1), "lon": round(data.lon, 1)}   # rounded, so a nudged map doesn't search again
+        if not area:
+            area = {**here, "box": storm_places.box_around(here, 70)}
+        elif storm_places.inside(here, area["box"]):
+            area = {**area, **here}
+    try:
+        return FoundPlaces(places=await storm_places.locate(data.text, area), anywhere=not area)
+    except storm_places.Unreachable:
+        return FoundPlaces(places=[], unavailable=True)
+
+
 # The form the Weather Service's own office pages link to.
 NWS_FORM = "https://public-partnerservices.nws.noaa.gov/ui/sasr/"
 
@@ -292,7 +361,7 @@ async def weather_service_text(report_id: int, tz: str = "UTC", current_user: Us
     if report.exact_location:
         lines.append(f"Exact location: {report.exact_location}")
     if report.lat is not None:
-        lines.append(f"Map point: {report.lat:.4f}, {report.lon:.4f}")
+        lines.append(f"Map point: about {report.lat:.2f}, {report.lon:.2f} (approximate)" if report.point_rough else f"Map point: {report.lat:.4f}, {report.lon:.4f}")
     if report.cleared_at:
         lines.append(f"Cleared: {when(report.cleared_at)}" + (f". {report.cleared_note}" if report.cleared_note else ""))
     lines.append(f"Reported by: {report.callsign} ({'trained spotter' if report.trained else 'radio operator'}), by radio to {net.name}" + (f" on {net.frequency}" if net.frequency else ""))
@@ -312,13 +381,13 @@ async def export_storm_reports(session_id: int, current_user: User = Depends(get
     writer = csv.writer(out)
     writer.writerow(["Seen At", "Report", "Urgent", "Description", "Place", "Exact Location", "Latitude", "Longitude", "Callsign", "Name",
                      "Trained Spotter", "Notes", "Received At", "Passed To Weather Service At", "Published At", "Withdrawn At",
-                     "Cleared At", "Cleared By", "Cleared Note"])
+                     "Cleared At", "Cleared By", "Cleared Note", "Point Is Approximate"])
     when = lambda d: d.isoformat() if d else ""  # noqa: E731
     for r in reversed(await session_storm_reports(session_id, db)):
         writer.writerow([_csv_safe(v) for v in (
             when(r.observed_at), describe(r), "Yes" if r.urgent else "", r.description, r.place, r.exact_location, r.lat, r.lon, r.callsign, r.name,
             "Yes" if r.trained else "", r.notes, when(r.created_at), when(r.nws_at), when(r.published_at), when(r.withdrawn_at),
-            when(r.cleared_at), r.cleared_by, r.cleared_note)])
+            when(r.cleared_at), r.cleared_by, r.cleared_note, "Yes" if r.point_rough else "")])
     return Response(out.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="storm_reports_{session_id}.csv"'})
 
 
@@ -344,7 +413,7 @@ def _to_public(report: StormReport, net: Net) -> dict:
         "exact_location": report.exact_location if exact else None,
         "lat": lat,
         "lon": lon,
-        "approximate": not exact,
+        "approximate": not exact or report.point_rough,
         "callsign": report.callsign if net.storm_show_callsign else None,
         "trained": report.trained,
         "urgent": report.urgent,

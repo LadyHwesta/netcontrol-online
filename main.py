@@ -67,6 +67,8 @@ logging.basicConfig(
     datefmt="%Y-%m-%dT%H:%M:%S",
     handlers=_log_handlers,
 )
+# It logs whole addresses, and those can have keys or a storm report's place in them.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 # ---------------------------------------------------------------------------
 # App
@@ -88,7 +90,7 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="NetControl Online", version="2.68.0", lifespan=lifespan)
+app = FastAPI(title="NetControl Online", version="2.69.0", lifespan=lifespan)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 

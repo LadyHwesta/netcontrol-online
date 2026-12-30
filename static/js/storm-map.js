@@ -58,7 +58,7 @@ function updateStormMap(containerId, reports, popupHtml, fit) {
   [...placed].reverse().forEach(r => {
     const k = stormKind(r);
     const name = stormTitle(r) + (r.cleared_at ? ` (${t('cleared')})` : '');
-    if (r.approximate) L.circle([r.lat, r.lon], { radius: 1600, color: k.color, weight: 1, fillOpacity: 0.15, interactive: false }).addTo(m.layer);
+    if (r.approximate || r.point_rough) L.circle([r.lat, r.lon], { radius: 1600, color: k.color, weight: 1, fillOpacity: 0.15, interactive: false }).addTo(m.layer);
     L.marker([r.lat, r.lon], {
       title: name, alt: name, zIndexOffset: r.cleared_at ? -1000 : r.urgent ? 1000 : 0, opacity: r.cleared_at ? 0.6 : 1,
       icon: L.divIcon({

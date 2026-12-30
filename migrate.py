@@ -842,6 +842,9 @@ MIGRATIONS = [
          ADD COLUMN IF NOT EXISTS cleared_by VARCHAR(20),
          ADD COLUMN IF NOT EXISTS cleared_note VARCHAR(300)"""),
 
+    ("storm_reports: point_rough column",
+     "ALTER TABLE IF EXISTS storm_reports ADD COLUMN IF NOT EXISTS point_rough BOOLEAN NOT NULL DEFAULT FALSE"),
+
     ("nets: storm_report_url column",
      "ALTER TABLE nets ADD COLUMN IF NOT EXISTS storm_report_url VARCHAR(300)"),
 

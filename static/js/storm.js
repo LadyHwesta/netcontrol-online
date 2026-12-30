@@ -3,7 +3,9 @@
 // ============================================================
 let stormReports = [];
 let stormEditing = null;     // the report being corrected, or null for a new one
-let stormPoint = null;       // {lat, lon} chosen on the map
+let stormPoint = null;       // {lat, lon, rough, label, from}; from: 'map' (net control put it there), 'exact' or 'place' (found from that box)
+let stormSearch = null;      // the search for a place that's under way, or the last one
+let stormSearchTimer = null;
 let stormRef = null;         // stays the same if one save is tried twice
 let stormMapFitted = false;   // the map moves by itself only when a session is opened
 let stormPublicUrl = '/storm-reports';
@@ -70,14 +72,23 @@ function openStormMap(net) {
   const saved = JSON.parse(localStorage.getItem('nt_storm_view_' + net.id) || 'null');
   const start = saved || (net.aprs_default_zoom ? { lat: net.aprs_default_lat, lon: net.aprs_default_lon, zoom: net.aprs_default_zoom } : null);
   const isNew = !_stormMaps['storm-map'];
-  const m = initStormMap('storm-map', start, (lat, lon) => setStormPoint({ lat, lon }));
+  const m = initStormMap('storm-map', start, (lat, lon) => setStormPoint({ lat, lon, from: 'map' }));
   if (!m) return;
+  if (!start) startStormMapAtArea(net, m);
   if (!isNew && start) m.map.setView([start.lat, start.lon], start.zoom);
   if (isNew) m.map.on('moveend', () => {
+    if (m.home) return;   // it only went to look at a place that was found
     const c = m.map.getCenter();
     localStorage.setItem('nt_storm_view_' + currentNetId, JSON.stringify({ lat: c.lat, lon: c.lng, zoom: m.map.getZoom() }));
   });
   setTimeout(() => m.map.invalidateSize({ pan: false }), 0);
+}
+
+// Never looked at before: start with the net's own county, not the whole country.
+async function startStormMapAtArea(net, m) {
+  let area;
+  try { area = await apiFetch(`/nets/${net.id}/storm-area`); } catch { return; }
+  if (area && currentNetId === net.id && !stormPoint && !stormReports.some(r => r.lat != null)) m.map.fitBounds([[area.south, area.west], [area.north, area.east]]);
 }
 
 function toggleStormPanel() {
@@ -122,7 +133,7 @@ function renderStormReports() {
         ${stormChangedSinceNws(r) ? badge(t('CHANGED SINCE: SEND AGAIN'), 'var(--lc-orange)') : ''}
       </div>
       ${r.description ? `<div style="font-size:13px;margin-top:4px;overflow-wrap:anywhere">${esc(r.description)}</div>` : ''}
-      <div style="font-size:12px;margin-top:4px;overflow-wrap:anywhere">📍 ${esc(r.place)}${r.lat != null ? ' 🗺️' : ''}${r.exact_location ? ` <span class="text-muted">· ${esc(r.exact_location)}</span>` : ''}</div>
+      <div style="font-size:12px;margin-top:4px;overflow-wrap:anywhere">📍 ${esc(r.place)}${r.lat != null ? ` 🗺️${r.point_rough ? ` <span class="text-muted">${t('approximate')}</span>` : ''}` : ` <button class="btn btn-ghost btn-sm" style="font-size:11px;padding:1px 7px" onclick="editStormReport(${r.id})">${t('Put on map')}</button>`}${r.exact_location ? ` <span class="text-muted">· ${esc(r.exact_location)}</span>` : ''}</div>
       <div class="text-muted" style="font-size:12px;margin-top:2px;overflow-wrap:anywhere">${t('Seen')} ${fmt(r.observed_at)} · <span class="callsign" style="font-size:11px">${esc(r.callsign)}</span>${r.name ? ' ' + esc(r.name) : ''}${r.trained ? ` · ${t('trained spotter')}` : ''}${r.notes ? `<br>🔒 ${esc(r.notes)}` : ''}</div>
       ${r.cleared_at ? `<div style="font-size:12px;margin-top:4px;overflow-wrap:anywhere">✓ ${t('Cleared')} ${fmt(r.cleared_at)}${r.cleared_by ? ` · <span class="callsign" style="font-size:11px">${esc(r.cleared_by)}</span>` : ''}${r.cleared_note ? `: ${esc(r.cleared_note)}` : ''}</div>` : ''}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
@@ -212,14 +223,88 @@ function onStormKindChange() {
   if (!k || !k.unit) stormEl('amount').value = '';
 }
 
-function setStormPoint(p) {
+// choices: other places it could be. A point net control didn't put there
+// says what it was found from, so a wrong one is easy to notice.
+function setStormPoint(p, choices = []) {
   stormPoint = p;
-  stormEl('point').textContent = p ? `📍 ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}` : t('No point chosen. Click the map to add one.');
+  if (!p || p.from === 'map') { clearTimeout(stormSearchTimer); stormSearch = null; }
+  stormEl('point').textContent = !p ? t('No point yet. Type a place above, or click the map.')
+    : p.label ? `📍 ${p.label}${p.rough ? ` · ${t('approximate')}` : ''}. ${t('Drag the pin to adjust it.')}`
+    : `📍 ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`;
   stormEl('point-clear').style.display = p ? '' : 'none';
+  stormEl('choices').innerHTML = choices.length ? `<span>${p ? t('Or did they mean:') : t('Is it:')}</span> ` + choices.map((c, i) => `<button type="button" class="btn btn-ghost btn-sm" style="font-size:11px;padding:2px 8px;text-align:left;white-space:normal;text-transform:none" data-choice="${i}">${esc(c.label)}</button>`).join(' ') : '';
+  stormEl('choices').querySelectorAll('button').forEach(b => { b.onclick = () => {
+    const c = choices[b.dataset.choice];
+    setStormPoint(c, [p, ...choices].filter(x => x && x !== c));
+    showStormPoint();
+  }; });
   const m = _stormMaps['storm-map'];
   if (!m) return;
   if (m.pin) { m.pin.remove(); m.pin = null; }
-  if (p) m.pin = L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: '<div style="font-size:28px;line-height:1">📍</div>', iconSize: [28, 28], iconAnchor: [14, 28] }), interactive: false }).addTo(m.map);
+  if (!p) return;
+  m.pin = L.marker([p.lat, p.lon], { draggable: true, title: t('Drag to adjust'), alt: t('This report'), zIndexOffset: 2000, icon: L.divIcon({ className: '', html: '<div style="font-size:28px;line-height:1">📍</div>', iconSize: [28, 28], iconAnchor: [14, 28] }) }).addTo(m.map);
+  m.pin.on('dragend', () => { const at = m.pin.getLatLng().wrap(); setStormPoint({ lat: at.lat, lon: at.lng, from: 'map' }); });
+}
+
+// Moves the map to the point; resetStormForm() takes it back.
+function showStormPoint() {
+  const m = _stormMaps['storm-map'];
+  if (!m || !stormPoint) return;
+  if (!m.home) m.home = { center: m.map.getCenter(), zoom: m.map.getZoom() };
+  m.map.setView([stormPoint.lat, stormPoint.lon], Math.max(m.map.getZoom(), stormPoint.rough ? 12 : 14), { animate: false });
+}
+
+// Looks for what's typed in the place box (public anyway) by itself. What's
+// in the exact location box is only sent out when net control asks for it;
+// coordinates and grid squares there are read without sending them anywhere.
+function onStormPlaceInput() {
+  clearTimeout(stormSearchTimer);
+  stormSearchTimer = setTimeout(() => findStormPlace('place'), 1000);
+}
+function findStormPlace(from, coordinatesOnly) {
+  clearTimeout(stormSearchTimer);
+  const text = stormEl(from).value.trim();
+  const asked = JSON.stringify([from, text, !!coordinatesOnly]);
+  if (stormSearch && stormSearch.asked === asked) return stormSearch.done;
+  // The place box never moves a point that says more than it does.
+  const better = () => stormPoint && (stormPoint.from === 'map' || stormPoint.from === 'exact');
+  if (from === 'place' && better()) return;
+  if (text.length < 3) {
+    if (stormPoint && stormPoint.from === from) setStormPoint(null);
+    return;
+  }
+  const search = { asked };
+  const m = _stormMaps['storm-map'];
+  const view = m && (m.home || { center: m.map.getCenter(), zoom: m.map.getZoom() });
+  const body = { text, coordinates_only: !!coordinatesOnly };
+  if (view && view.zoom >= 8) { const c = view.center.wrap(); body.lat = c.lat; body.lon = c.lng; }
+  if (!coordinatesOnly && !(stormPoint && stormPoint.from === 'map')) stormEl('point').textContent = t('Looking for it on the map…');
+  search.done = (async () => {
+    let found;
+    try { found = await apiFetch(`/nets/${currentNetId}/storm-places`, { method: 'POST', body: JSON.stringify(body) }); }
+    catch { found = { places: [], unavailable: true }; }
+    if (stormSearch !== search) return;   // something newer was typed or clicked
+    if (found.anywhere && found.places.some(p => p.rough || found.places.length > 1)) {
+      // There's a Forestville in many states: don't guess.
+      setStormPoint(null, found.places.map(p => ({ ...p, from })));
+      stormEl('point').textContent = t('Which one? To have NetControl look nearby, fill in the Region and State on this net\'s Edit form.');
+    } else if (found.places.length) {
+      const [first, ...others] = found.places.map(p => ({ ...p, from }));
+      setStormPoint(first, others);
+      showStormPoint();
+    } else if (!coordinatesOnly) {
+      if (stormPoint && stormPoint.from !== 'map' && from === stormPoint.from) setStormPoint(null);
+      if (!stormPoint) stormEl('point').textContent = found.unavailable ? t('The place search is not answering. Click the map to mark it.') : t('Not found on the map. Try the nearest crossroads or town, or click the map.');
+      else if (from === 'exact') toast(found.unavailable ? t('The place search is not answering. Click the map to mark it.') : t('Not found on the map. Try the nearest crossroads or town, or click the map.'), 'error');
+    }
+    if (found.unavailable) stormSearch = null;   // so it can be tried again
+  })();
+  stormSearch = search;
+  return search.done;
+}
+// Saving right after typing: give the search a moment, but never hold up a report for it.
+async function finishStormSearch() {
+  if (stormEl('place').value.trim() && !stormPoint && navigator.onLine !== false) await Promise.race([findStormPlace('place'), new Promise(r => setTimeout(r, 4000))]);
 }
 
 function onStormCallsignInput() {
@@ -240,6 +325,8 @@ function resetStormForm() {
   stormEl('measured').value = '';
   onStormKindChange();
   setStormPoint(null);
+  const m = _stormMaps['storm-map'];
+  if (m && m.home) { m.map.setView(m.home.center, m.home.zoom, { animate: false }); m.home = null; }
   stormEl('form-title').textContent = t('New report');
   stormEl('save').textContent = t('Save');
   stormEl('save-publish').style.display = stormNet().storm_auto_publish ? 'none' : '';
@@ -266,7 +353,8 @@ function editStormReport(id) {
   stormEl('trained').checked = r.trained;
   stormEl('urgent').checked = r.urgent;
   stormEl('time').value = stormClock(new Date(r.observed_at));
-  if (r.lat != null) setStormPoint({ lat: r.lat, lon: r.lon });
+  if (r.lat != null) { setStormPoint({ lat: r.lat, lon: r.lon, rough: r.point_rough, label: r.point_rough ? r.place : '', from: r.point_rough ? 'place' : 'map' }); showStormPoint(); }
+  else findStormPlace('place');
   stormEl('form-title').textContent = t('Correct this report');
   stormEl('save').textContent = r.published_at ? t('Save and update public page') : t('Save');
   stormEl('save-publish').style.display = 'none';
@@ -294,15 +382,16 @@ async function saveStormReport(publish) {
   if (!text('kind')) return need('kind', t('What kind of report is it?'));
   if (!text('place')) return need('place', t('Where is it? The nearest town or crossroads is enough.'));
   if (!stormEl('amount').checkValidity()) return need('amount', t('Check the number'));
+  const buttons = [stormEl('save'), stormEl('save-publish')];
+  buttons.forEach(b => { b.disabled = true; });
+  await finishStormSearch();
   const payload = {
     callsign: text('callsign'), name: text('name'), trained: stormEl('trained').checked,
     kind: text('kind'), detail: text('detail'), amount: text('amount') ? parseFloat(text('amount')) : null, measured: !!stormEl('measured').value,
     description: text('description'), place: text('place'), exact_location: text('exact'),
-    lat: stormPoint ? stormPoint.lat : null, lon: stormPoint ? stormPoint.lon : null,
+    lat: stormPoint ? stormPoint.lat : null, lon: stormPoint ? stormPoint.lon : null, point_rough: !!(stormPoint && stormPoint.rough),
     notes: text('notes'), urgent: stormEl('urgent').checked, observed_at: stormObservedAt(),
   };
-  const buttons = [stormEl('save'), stormEl('save-publish')];
-  buttons.forEach(b => { b.disabled = true; });
   try {
     if (stormEditing) {
       await apiFetch(`/storm-reports/${stormEditing.id}`, { method: 'PUT', body: JSON.stringify(payload) });

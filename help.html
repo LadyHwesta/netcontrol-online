@@ -104,7 +104,7 @@
         <div id="help-panel-privacy" style="display:none">
         <div class="card" style="margin-bottom:16px">
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em">PRIVACY POLICY</h3>
-          <p style="font-size:12px;color:var(--text-muted);margin-bottom:14px">Last updated 2026-09-07</p>
+          <p style="font-size:12px;color:var(--text-muted);margin-bottom:14px">Last updated 2026-12-30</p>
 
           <h4 style="margin:0 0 8px;font-size:13px;color:var(--lc-orange)">Who runs this</h4>
           <p style="margin:0 0 16px;font-size:13px;line-height:1.7">
@@ -115,7 +115,7 @@
           <p style="margin:0 0 8px;font-size:13px;line-height:1.7"><strong>Account information</strong> — callsign, name, email address, and the password you choose (stored only as a one-way hash — nobody, including an admin, can recover the original). Phone number and GMRS callsign are optional, provided by you.</p>
           <p style="margin:0 0 8px;font-size:13px;line-height:1.7"><strong>Organization information</strong> — if you found a new organization, its name and website are visible to the admin approving your registration and, if you opt a net into the public directory, to the public.</p>
           <p style="margin:0 0 8px;font-size:13px;line-height:1.7"><strong>Net and check-in data</strong> — the callsign, name, signal report, and comments logged for each check-in; whether you're carrying traffic; and, during an Activation & Incident Response session, your reported evacuation zone and — only if you or your net's APRS integration provides it — a GPS position. Manual position entry is opt-in per check-in; APRS-derived positions only appear for a net an admin has specifically configured to track them.</p>
-          <p style="margin:0 0 8px;font-size:13px;line-height:1.7"><strong>Storm reports</strong> — on a Storm Watch net, what a station reported, when and where, along with its callsign and name. Reports net control publishes are shown to anyone, without signing in. The net's own settings decide whether the public sees the callsign and the exact location; both start hidden.</p>
+          <p style="margin:0 0 8px;font-size:13px;line-height:1.7"><strong>Storm reports</strong> — on a Storm Watch net, what a station reported, when and where, along with its callsign and name. Reports net control publishes are shown to anyone, without signing in. The net's own settings decide whether the public sees the callsign and the exact location; both start hidden. To put a report on the map, the place that was typed is sent to free OpenStreetMap search services (Photon, Overpass and Nominatim), without the callsign, the name or anything else in the report. The exact location is only sent if net control presses Find on map.</p>
           <p style="margin:0 0 8px;font-size:13px;line-height:1.7"><strong>Uploaded files</strong> — a profile photo, if you add one, and an organization logo, if an admin uploads one.</p>
           <p style="margin:0 0 8px;font-size:13px;line-height:1.7"><strong>Device information</strong> — if you enable browser push notifications, the subscription your browser generates (not tied to your identity beyond your account) and a general browser/OS string, so a reminder can be delivered to that device. Your login session is a token kept in your browser's local storage, not a tracking cookie — nothing about your visit is shared with anyone else through it.</p>
           <p style="margin:0 0 16px;font-size:13px;line-height:1.7"><strong>Anything you send us directly</strong> — a bug report or feature request submitted through the Report / Request page, or a message to support.</p>
@@ -166,6 +166,15 @@
         <div id="help-panel-changelog" style="display:none">
         <div class="card" style="margin-bottom:16px">
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="CHANGELOG">CHANGELOG</h3>
+
+          <div style="border-left:3px solid var(--lc-orange);padding-left:12px;margin-bottom:14px">
+            <div style="font-size:12px;font-weight:700;color:var(--lc-orange);margin-bottom:4px">2026-12-30 — Storm Reports Find Their Own Place (v2.69.0)</div>
+            <ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.7">
+              <li>Type where a storm report is, such as a town, a crossroads or "3 miles north of Forestville", and the pin goes on the map by itself. You can still drag it, or click the map.</li>
+              <li>A pin that's only near the spot is marked approximate, for net control, the public and the Weather Service.</li>
+              <li>The map starts at the net's own county.</li>
+            </ul>
+          </div>
 
           <div style="border-left:3px solid var(--lc-orange);padding-left:12px;margin-bottom:14px">
             <div style="font-size:12px;font-weight:700;color:var(--lc-orange);margin-bottom:4px">2026-12-29 — Fixing Accounts (v2.68.0)</div>
@@ -1955,7 +1964,8 @@ Thank you all for checking in. This net is now closed.</pre>
         <div class="card" style="margin-bottom:16px" id="help-sec-storm">
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="STORM WATCH NETS">STORM WATCH NETS</h3>
           <p style="margin:0 0 8px">Check <strong>Storm Watch</strong> on a net's Edit form, ham or GMRS. Every session of that net then has a <strong>⛈️ Storm Reports</strong> panel above Expected Stations.</p>
-          <p style="margin:0 0 8px"><strong>Taking a report:</strong> enter who called it in, what it is, and the nearest town or crossroads. The rest is optional. Leave the time blank if they're seeing it now. Click the map to mark the spot. <strong>🌐</strong> marks what the public can see, and <strong>🔒</strong> what stays with net control, so keep names and home addresses out of the 🌐 boxes.</p>
+          <p style="margin:0 0 8px"><strong>Taking a report:</strong> enter who called it in, what it is, and the nearest town or crossroads. The rest is optional. Leave the time blank if they're seeing it now. The pin goes on the map by itself. <strong>🌐</strong> marks what the public can see, and <strong>🔒</strong> what stays with net control, so keep names and home addresses out of the 🌐 boxes.</p>
+          <p style="margin:0 0 8px"><strong>The map:</strong> type a town, a crossroads (<em>Hwy 116 at Mirabel Rd</em>), a landmark, or <em>3 miles north of Forestville</em>, and NetControl looks for it near your net's county and drops the pin. Check what it says it found. If it could be more than one place, press the right one. Drag the pin or click the map to adjust it; after that, NetControl leaves it alone. A pin in the middle of a town or somewhere along a road is marked <strong>approximate</strong>, on the public page and in the Weather Service text too. Coordinates and grid squares in <strong>Exact location</strong> are read right away; for an address, press <strong>Find on map</strong>. It works best with the <strong>Region</strong> and <strong>State</strong> filled in on the net's Edit form. Without a connection, the report is saved without a pin: press <strong>Put on map</strong> later.</p>
           <p style="margin:0 0 8px"><strong>Publishing:</strong> nothing is public until you press <strong>Publish</strong>, or <strong>Save and publish</strong>. The public page is <code>/storm-reports/&lt;org&gt;</code>; <strong>Public page ↗</strong> in the panel opens yours, and that's the link to share. If you edit a published report, the public page shows the correction. </p>
           <p style="margin:0 0 8px"><strong>When it's over:</strong> press <strong>Mark cleared</strong> when someone calls in that the water is down or the road is open. You can add who said so and what they said. The report stays on the public page with a green <strong>Cleared</strong> mark, below the ones still going on. <strong>Withdraw</strong> is for a report that was wrong: it comes off the public page and stays in the log, marked as withdrawn.</p>
           <p style="margin:0 0 8px"><strong>Net Control shifts:</strong> a live session has a <strong>🎙 Net Control Shifts</strong> tab. Whoever is on duty is signed on when the net starts. Press <strong>🔄 Hand Off Net Control</strong> when it's time: the next operator's call sign is filled in for you. The duty bar, the script and the repeating message change to the new operator, and <strong>🕐 History</strong> and the net log show who had it and when. </p>
