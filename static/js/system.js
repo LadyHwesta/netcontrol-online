@@ -240,10 +240,13 @@ function loadPeople() {
   loadAddOperatorOrgPicker();
 }
 
+let _accounts = [];
+
 async function loadAccounts() {
   let users;
   try { users = await apiFetch('/admin/users'); }
   catch (e) { toast(e.message, 'error'); return; }
+  _accounts = users;
 
   document.getElementById('admin-pending-list').innerHTML = users.filter(u => !u.is_active).map(u => `
     <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);flex-wrap:wrap">
@@ -270,6 +273,7 @@ async function loadAccounts() {
     const actions = u.id === currentUser.id
       ? `<span class="text-muted" style="font-size:11px">${t('you')}</span>`
       : `<div style="display:flex;gap:4px;flex-wrap:wrap">
+          <button class="btn btn-ghost btn-sm" onclick="editAccount(${u.id})">${t('Edit')}</button>
           ${u.is_active ? `<button class="btn btn-ghost btn-sm" onclick="adminDeactivate(${u.id})">${t('Deactivate')}</button>` : ''}
           ${u.is_admin
             ? `<button class="btn btn-ghost btn-sm" onclick="adminRemoveAdmin(${u.id})">${t('Remove System Admin')}</button>`
@@ -361,8 +365,65 @@ async function adminApprove(userId, btn) {
   }
 }
 
+// Two accounts can look alike, so every question says which one it's about.
+function confirmAbout(userId, question) {
+  const u = _accounts.find(a => a.id === userId);
+  return confirm(u ? `${u.callsign}, ${u.name} (${u.email})\n\n${question}` : question);
+}
+
+function editAccount(userId) {
+  const u = _accounts.find(a => a.id === userId);
+  if (!u) return;
+  document.getElementById('edit-account-modal')?.remove();
+  const modal = document.createElement('div');
+  modal.id = 'edit-account-modal';
+  modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px';
+  modal.innerHTML = `
+    <form role="dialog" aria-modal="true" aria-labelledby="edit-account-title"
+      style="background:var(--surface);border:2px solid var(--lc-orange);border-radius:10px;padding:24px;max-width:440px;width:100%;max-height:100%;overflow:auto">
+      <h3 id="edit-account-title" style="margin:0 0 14px;color:var(--lc-orange)">${t('Edit Account')}: ${esc(u.callsign)}</h3>
+      <div class="form-group"><label for="edit-account-callsign">${t('Callsign')}</label>
+        <input type="text" class="form-control" id="edit-account-callsign" maxlength="12" required autocomplete="off" style="text-transform:uppercase" value="${esc(u.callsign)}"></div>
+      <div class="form-group"><label for="edit-account-name">${t('Name')}</label>
+        <input type="text" class="form-control" id="edit-account-name" maxlength="100" required autocomplete="off" value="${esc(u.name)}"></div>
+      <div class="form-group"><label for="edit-account-email">${t('Email')}</label>
+        <input class="form-control" id="edit-account-email" type="email" required autocomplete="off" value="${esc(u.email)}"></div>
+      <p style="margin:0 0 14px;font-size:12px;color:var(--text-muted)">${t("A new email address is sent a link, and has to be confirmed before their next sign-in. Nets and check-ins already logged don't change.")}</p>
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button type="button" class="btn btn-ghost" onclick="document.getElementById('edit-account-modal').remove()">${t('Cancel')}</button>
+        <button type="submit" class="btn btn-primary">${t('Save')}</button>
+      </div>
+    </form>`;
+  modal.addEventListener('keydown', e => { if (e.key === 'Escape') modal.remove(); });
+  modal.querySelector('form').addEventListener('submit', e => { e.preventDefault(); saveAccount(u, e.submitter || modal.querySelector('[type=submit]')); });
+  document.body.appendChild(modal);
+  document.getElementById('edit-account-callsign').focus();
+}
+
+async function saveAccount(u, btn) {
+  const now = {
+    callsign: document.getElementById('edit-account-callsign').value.trim().toUpperCase(),
+    name: document.getElementById('edit-account-name').value.trim(),
+    email: document.getElementById('edit-account-email').value.trim(),
+  };
+  const changes = Object.fromEntries(Object.entries(now).filter(([field, value]) => value !== u[field]));
+  const close = () => document.getElementById('edit-account-modal')?.remove();
+  if (!Object.keys(changes).length) return close();
+  btnLoading(btn, true);
+  try {
+    const saved = await apiFetch(`/admin/users/${u.id}`, { method: 'PATCH', body: JSON.stringify(changes) });
+    close();
+    toast(saved.email !== u.email && !saved.email_verified
+      ? `${t('Saved. A link to confirm the address was sent to')} ${saved.email}` : t('Account saved'), 'success');
+    loadPeople();
+  } catch (e) {
+    toast(e.message, 'error');
+    btnLoading(btn, false);
+  }
+}
+
 async function adminDeactivate(userId) {
-  if (!confirm(t('Deactivate this account? They will no longer be able to log in.'))) return;
+  if (!confirmAbout(userId, t('Deactivate this account? They will no longer be able to log in.'))) return;
   try {
     await apiFetch(`/admin/users/${userId}/deactivate`, { method: 'PATCH' });
     toast(t('Account deactivated'));
@@ -371,7 +432,7 @@ async function adminDeactivate(userId) {
 }
 
 async function adminMakeAdmin(userId) {
-  if (!confirm(t("Make this person a system admin? They'll be able to run the whole site."))) return;
+  if (!confirmAbout(userId, t("Make this person a system admin? They'll be able to run the whole site."))) return;
   try {
     await apiFetch(`/admin/users/${userId}/make-admin`, { method: 'PATCH' });
     toast(t('System admin access granted'), 'success');
@@ -380,7 +441,7 @@ async function adminMakeAdmin(userId) {
 }
 
 async function adminRemoveAdmin(userId) {
-  if (!confirm(t('Remove system admin access from this person? They keep their account and their organizations.'))) return;
+  if (!confirmAbout(userId, t('Remove system admin access from this person? They keep their account and their organizations.'))) return;
   try {
     await apiFetch(`/admin/users/${userId}/remove-admin`, { method: 'PATCH' });
     toast(t('System admin access removed'), 'success');
@@ -436,7 +497,10 @@ async function submitReject(userId) {
 }
 
 async function adminDelete(userId) {
-  if (!confirm(t('Permanently delete this account? This cannot be undone.'))) return;
+  const account = _accounts.find(u => u.id === userId);
+  const nets = _reassignNets.filter(n => account && n.owner_callsign === account.callsign).map(n => n.name);
+  const warning = nets.length ? `\n\n${t('These nets, and every check-in logged in them, will be deleted too:')} ${nets.join(', ')}` : '';
+  if (!confirmAbout(userId, t('Permanently delete this account? This cannot be undone.') + warning)) return;
   try {
     await apiFetch(`/admin/users/${userId}`, { method: 'DELETE' });
     toast(t('Account deleted'));

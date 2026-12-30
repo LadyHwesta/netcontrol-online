@@ -18,6 +18,7 @@ import activitypub_signing
 from database import get_db
 from models import ActivityPubFollower, Checkin, EnabledLanguage, Incident, Net, NetSession, Organization, OrganizationMembership, OrganizationMembershipRole, OrgEnabledLanguage, SystemSetting, User
 from routers import helpers
+from routers.accounts import remove_from_org
 from routers.deps import get_current_user
 from routers.helpers import ORG_EXTRA_ROLES, SELF_REQUESTABLE_ROLES, _get_or_create_org, _grant_default_net_control_op, _net_to_out, _org_logo_file, _org_role_set, _settle_current_org
 from routers.schemas import AdminUserOut, NetOut, OrganizationOut, UserOut
@@ -701,6 +702,18 @@ async def reject_org_member(org_id: int, user_id: int, admin: User = Depends(req
         user.current_org_id = None   # set at registration, before they were approved
     await db.delete(membership)
     await db.commit()
+
+
+@router.delete("/orgs/{org_id}/members/{user_id}", status_code=204)
+async def remove_org_member(org_id: int, user_id: int, admin: User = Depends(require_org_admin), db: AsyncSession = Depends(get_db)):
+    """Take a member out of this organization. Their account isn't deleted."""
+    if user_id == admin.id:
+        raise HTTPException(400, "Cannot remove yourself")
+    user = (await db.execute(select(User).filter(User.id == user_id))).scalar_one_or_none()
+    if not user:
+        raise HTTPException(404, "Membership not found")
+    org = (await db.execute(select(Organization).filter(Organization.id == org_id))).scalar_one()
+    await remove_from_org(user, org, db)
 
 
 class OrgMemberRoleUpdate(BaseModel):

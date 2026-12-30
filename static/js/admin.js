@@ -305,7 +305,8 @@ async function loadOrgOperators() {
     <td><span class="badge badge-green">${t('Active')}</span></td>
     <td style="text-align:center">${notifyCell}</td>
     <td class="text-muted" style="font-size:12px">${fmt(m.requested_at)}</td>
-    <td>${roleAction}</td>
+    <td><div style="display:flex;gap:4px;flex-wrap:wrap">${roleAction}
+      ${isMe ? '' : `<button class="btn btn-danger btn-sm" onclick="orgRemoveMember(${orgId}, ${m.user_id})">${t('Remove from organization')}</button>`}</div></td>
   </tr>`;
   }).join('');
 }
@@ -354,6 +355,18 @@ async function orgRejectMember(orgId, userId, callsign) {
     await apiFetch(`/orgs/${orgId}/members/${userId}/reject`, { method: 'POST' });
     toast(t('Request rejected'));
     loadOrgOperators();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+async function orgRemoveMember(orgId, userId) {
+  const m = orgMembersCache.find(row => row.user_id === userId);
+  if (!m) return;
+  if (!confirm(`${t('Remove from organization')}: ${m.callsign}, ${m.name} (${m.email})?\n\n${t("They lose access to this organization's nets, and their upcoming sign-ups open up again. Their account and everything they logged stay.")}`)) return;
+  try {
+    await apiFetch(`/orgs/${orgId}/members/${userId}`, { method: 'DELETE' });
+    toast(`${m.callsign} ${t('is no longer in this organization')}`, 'success');
+    loadOrgOperators();
+    loadOrgNets();
   } catch (e) { toast(e.message, 'error'); }
 }
 

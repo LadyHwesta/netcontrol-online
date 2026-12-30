@@ -16,6 +16,7 @@ import net_repository
 from database import engine, get_db
 from models import EnabledLanguage, Net, Organization, OrganizationMembership, OrganizationMembershipRole, OrgEnabledLanguage, User
 from routers import helpers
+from routers.accounts import change_account
 from routers.deps import get_current_user
 from routers.helpers import _create_invited_user, _delete_orphaned_orgs, _get_or_create_org, _grant_default_net_control_op, _settle_current_org
 from routers.schemas import AdminUserOut, UserOut
@@ -464,6 +465,24 @@ async def admin_remove_admin(user_id: int, admin: User = Depends(require_admin),
     user.is_admin = False
     await db.commit()
     await db.refresh(user)
+    return user
+
+
+class AdminUserUpdate(BaseModel):
+    """Only what's being changed."""
+    callsign: Optional[str] = None
+    name: Optional[str] = None
+    email: Optional[EmailStr] = None
+
+
+@router.patch("/admin/users/{user_id}", response_model=UserOut)
+async def admin_update_user(user_id: int, data: AdminUserUpdate, admin: User = Depends(require_admin), db: AsyncSession = Depends(get_db)):
+    """Correct someone's call sign, name or email, for when they can't do it
+    themselves on their Account page."""
+    user = (await db.execute(select(User).filter(User.id == user_id))).scalar_one_or_none()
+    if not user:
+        raise HTTPException(404, "User not found")
+    await change_account(user, db, name=data.name, callsign=data.callsign, email=data.email, by_admin=True)
     return user
 
 

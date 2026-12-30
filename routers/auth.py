@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from database import get_db
 from models import ApiToken, OrganizationMembership, User
 from routers import helpers
+from routers.accounts import change_account
 from routers.deps import ALGORITHM, SECRET_KEY, get_current_user, limiter
 from routers.helpers import SELF_REQUESTABLE_ROLES, _captcha_configured, _captcha_log, _get_or_create_org, _verify_captcha
 from routers.schemas import UserOut
@@ -654,60 +655,8 @@ async def update_profile(
     other self-service field this app already has (GMRS callsign, theme,
     language). Callsign/email changes never invalidate an existing session
     -- the JWT is keyed by user.id, not either of them (see login())."""
-    name = data.name.strip()
-    if not name:
-        raise HTTPException(400, "Name is required")
-
-    if (await db.execute(select(User).filter(User.callsign == data.callsign, User.id != current_user.id))).scalar_one_or_none():
-        raise HTTPException(400, "Callsign already registered")
-    if (await db.execute(select(User).filter(User.email == data.email, User.id != current_user.id))).scalar_one_or_none():
-        raise HTTPException(400, "Email already registered")
-
-    email_changed = data.email != current_user.email
-    current_user.name = name
-    current_user.callsign = data.callsign
-    current_user.email = data.email
     current_user.phone = (data.phone or "").strip() or None
-
-    # Email change re-verification (issue follow-up) -- same gating and
-    # token/email shape as registration's own needs_verification path;
-    # GET /auth/verify-email is reused completely unchanged, since it just
-    # resolves user-by-token-hash and flips email_verified=True with no
-    # check on which email is current. login() already rejects an
-    # unverified account, so re-using that is the only enforcement needed
-    # -- this session's own JWT (keyed by user.id) still works until it
-    # expires, only a *future* login is blocked until confirmed.
-    reverify_sent = False
-    if email_changed and helpers._smtp_configured():
-        current_user.email_verified = False
-        verification_token = secrets.token_urlsafe(32)
-        current_user.verification_token = hashlib.sha256(verification_token.encode()).hexdigest()
-        current_user.verification_sent_at = datetime.now(timezone.utc)
-        reverify_sent = True
-
-    await db.commit()
-    await db.refresh(current_user)
-
-    if reverify_sent:
-        verify_link = helpers._app_url(f"/auth/verify-email?token={verification_token}")
-        helpers.send_email(
-            to=[current_user.email],
-            subject="[NetControl Online] Verify Your New Email Address",
-            body_html=f"""<div style="font-family:sans-serif;max-width:520px">
-  <h2 style="color:#FF9900">Verify Your New Email</h2>
-  <p>Hello <strong>{html.escape(current_user.name)}</strong> ({current_user.callsign}),</p>
-  <p>You (or someone with access to your account) changed the email address on your NetControl Online account to this one. Please confirm it's really yours before you can log in again.</p>
-  {f'<p style="margin-top:16px"><a href="{verify_link}" style="background:#FF9900;color:#000;padding:10px 20px;text-decoration:none;border-radius:20px;font-weight:bold;display:inline-block">Verify Email</a></p>' if verify_link else '<p>Contact your administrator to have your account verified.</p>'}
-  <p style="color:#888;font-size:12px">If you didn't make this change, contact your administrator right away.</p>
-</div>""",
-            body_text=(
-                f"Hello {current_user.name} ({current_user.callsign}),\n\n"
-                f"Your NetControl Online account's email was changed to this address. Please confirm it's really yours before you can log in again.\n\n"
-                + (f"Verify here: {verify_link}\n\n" if verify_link else "Contact your administrator to have your account verified.\n\n")
-                + "If you didn't make this change, contact your administrator right away."
-            ),
-        )
-
+    await change_account(current_user, db, name=data.name, callsign=data.callsign, email=data.email)
     return current_user
 
 

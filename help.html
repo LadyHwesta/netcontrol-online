@@ -168,6 +168,16 @@
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="CHANGELOG">CHANGELOG</h3>
 
           <div style="border-left:3px solid var(--lc-orange);padding-left:12px;margin-bottom:14px">
+            <div style="font-size:12px;font-weight:700;color:var(--lc-orange);margin-bottom:4px">2026-12-29 — Fixing Accounts (v2.68.0)</div>
+            <ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.7">
+              <li>An organization's admin can take someone out of it with <strong>Remove from organization</strong> on the Admin page. The person's account and everything they logged stay.</li>
+              <li>A system admin can correct anyone's call sign, name or email with <strong>Edit</strong> under <strong>System → People</strong>. A new email address has to be confirmed before the next sign-in.</li>
+              <li>Questions about an account, such as whether to delete it, now say whose it is, and which nets would be deleted with it.</li>
+              <li>When a call sign or email changes, upcoming net control sign-ups and their reminders follow it.</li>
+            </ul>
+          </div>
+
+          <div style="border-left:3px solid var(--lc-orange);padding-left:12px;margin-bottom:14px">
             <div style="font-size:12px;font-weight:700;color:var(--lc-orange);margin-bottom:4px">2026-12-29 — Storm Watch Shift Sign-Ups (v2.67.0)</div>
             <ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.7">
               <li>A Storm Watch net now has a schedule of the times net control is needed, on its Schedule tab and in the session. People sign themselves up, and the current net control can change any shift.</li>
@@ -2007,6 +2017,7 @@ Thank you all for checking in. This net is now closed.</pre>
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="ADMIN PANEL">ADMIN PANEL</h3>
           <p style="margin:0 0 8px">There are two admin pages. <strong>Admin</strong> runs one organization: its members, nets, name, logo and languages. <strong>System</strong> runs the site itself: every organization and account, and the site's settings (address, email, bot protection, notifications, branding). A system admin doesn't need an organization, and doesn't see inside one unless they're a member of it.</p>
           <p style="margin:0 0 8px">Someone who asks to <strong>join</strong> an organization is approved by that organization's own admins, on their Admin page. Someone who asks to <strong>create</strong> one is approved by a system admin, on <strong>System → Organizations</strong>. Either kind of admin can get an email about new requests: use the ✉/📧 toggle next to their own name.</p>
+          <p style="margin:0 0 8px">Two accounts for one person? On the Admin page, <strong>Remove from organization</strong> takes one out of your organization without deleting it. If they own nets there, change the owner first. Correcting a call sign or email, or deleting an account for good, is under <strong>System → People</strong>.</p>
           <p style="margin:0">Settings saved on the System page take effect within a few seconds, with no restart, and are used instead of the ones in <code style="background:var(--surface);padding:1px 5px;border-radius:3px">.env</code>. If a saved setting ever locks you out, run <code style="background:var(--surface);padding:1px 5px;border-radius:3px">python3 settings_store.py unset CAPTCHA_PROVIDER</code> (or another setting's name) on the server.</p>
         </div>
 
