@@ -40,6 +40,7 @@ KINDS = {
     "rain":     {"label": "Heavy rain", "unit": "in", "max": 60, "details": {"last_hour": "In the last hour", "last_24h": "In the last 24 hours", "storm_total": "Storm total"}},
     "snow_ice": {"label": "Snow / ice", "unit": "in", "max": 200, "details": {"snow": "Snow", "ice": "Ice", "sleet": "Sleet"}},
     "damage":   {"label": "Damage", "unit": None, "details": {"trees": "Trees down", "power_lines": "Power lines down", "building": "Building damage"}},
+    "power_out": {"label": "Power out", "unit": None, "details": {"building": "One building", "neighborhood": "Neighborhood", "wide_area": "Town or wider area"}},
     "other":    {"label": "Other", "unit": None, "details": {}},
 }
 

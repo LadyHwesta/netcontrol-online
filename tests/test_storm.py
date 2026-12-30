@@ -337,3 +337,11 @@ class TestWeatherServiceText:
         r = add(client, owner, start(client, owner, make_net(client, owner)))
         assert "UTC" in self.text(client, owner, r, tz="../nonsense")["text"]
         assert client.get(f"/storm-reports/{r['id']}/weather-service").status_code == 401
+
+
+def test_power_out(client, owner):
+    net = make_net(client, owner)
+    sid = start(client, owner, net)
+    r = add(client, owner, sid, kind="power_out", detail="neighborhood", amount=None, measured=False)
+    assert (r["kind"], r["detail"], r["amount"]) == ("power_out", "neighborhood", None)
+    assert "What: Power out, Neighborhood" in client.get(f"/storm-reports/{r['id']}/weather-service", headers=owner).json()["text"]

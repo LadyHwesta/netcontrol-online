@@ -11,6 +11,7 @@ const STORM_KINDS = {
   rain:     { icon: '🌧️', color: '#38bdf8', label: () => t('Heavy rain'), unit: 'in', ask: () => t('Amount (inches)'), details: { last_hour: () => t('In the last hour'), last_24h: () => t('In the last 24 hours'), storm_total: () => t('Storm total') } },
   snow_ice: { icon: '❄️', color: '#c7d2fe', label: () => t('Snow / ice'), unit: 'in', ask: () => t('Depth (inches)'), details: { snow: () => t('Snow'), ice: () => t('Ice'), sleet: () => t('Sleet') } },
   damage:   { icon: '🏚️', color: '#fb923c', label: () => t('Damage'), details: { trees: () => t('Trees down'), power_lines: () => t('Power lines down'), building: () => t('Building damage') } },
+  power_out: { icon: '🔌', color: '#e879f9', label: () => t('Power out'), details: { building: () => t('One building'), neighborhood: () => t('Neighborhood'), wide_area: () => t('Town or wider area') } },
   other:    { icon: '⛈️', color: '#a3a3a3', label: () => t('Other'), details: {} },
 };
 
