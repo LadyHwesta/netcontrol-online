@@ -7,7 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%230a0a1a'/%3E%3Cline x1='256' y1='256' x2='256' y2='120' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Cline x1='256' y1='256' x2='146' y2='336' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Cline x1='256' y1='256' x2='366' y2='336' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Ccircle cx='256' cy='120' r='34' fill='%230099ff'/%3E%3Ccircle cx='146' cy='336' r='34' fill='%230099ff'/%3E%3Ccircle cx='366' cy='336' r='34' fill='%230099ff'/%3E%3Ccircle cx='256' cy='256' r='52' fill='%23ff9900'/%3E%3Ccircle cx='256' cy='256' r='17' fill='%230a0a1a'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;600;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/app.css?v=40">
+  <link rel="stylesheet" href="/static/app.css?v=41">
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#0a0a1a" />
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png" />
@@ -69,6 +69,7 @@
       <a class="sidebar-btn" href="/live" target="_blank" data-i18n="📡 Live Public Page ↗">📡 Live Public Page ↗</a>
       <a class="sidebar-btn" href="/directory" target="_blank" data-i18n="📖 Net Directory ↗">📖 Net Directory ↗</a>
       <a class="sidebar-btn" href="/incident-map" target="_blank" data-i18n="🚨 Public Incident Map ↗">🚨 Public Incident Map ↗</a>
+      <a class="sidebar-btn" href="/storm-reports" target="_blank" data-i18n="⛈️ Public Storm Reports ↗">⛈️ Public Storm Reports ↗</a>
 
       <!-- Bottom summary panel (issue follow-up) — see loadSidebarSummary() in auth.js -->
       <div id="sidebar-summary">
@@ -114,6 +115,7 @@
           <p style="margin:0 0 8px;font-size:13px;line-height:1.7"><strong>Account information</strong> — callsign, name, email address, and the password you choose (stored only as a one-way hash — nobody, including an admin, can recover the original). Phone number and GMRS callsign are optional, provided by you.</p>
           <p style="margin:0 0 8px;font-size:13px;line-height:1.7"><strong>Organization information</strong> — if you found a new organization, its name and website are visible to the admin approving your registration and, if you opt a net into the public directory, to the public.</p>
           <p style="margin:0 0 8px;font-size:13px;line-height:1.7"><strong>Net and check-in data</strong> — the callsign, name, signal report, and comments logged for each check-in; whether you're carrying traffic; and, during an Activation & Incident Response session, your reported evacuation zone and — only if you or your net's APRS integration provides it — a GPS position. Manual position entry is opt-in per check-in; APRS-derived positions only appear for a net an admin has specifically configured to track them.</p>
+          <p style="margin:0 0 8px;font-size:13px;line-height:1.7"><strong>Storm reports</strong> — on a Storm Watch net, what a station reported, when and where, along with its callsign and name. Reports net control publishes are shown to anyone, without signing in. The net's own settings decide whether the public sees the callsign and the exact location; both start hidden.</p>
           <p style="margin:0 0 8px;font-size:13px;line-height:1.7"><strong>Uploaded files</strong> — a profile photo, if you add one, and an organization logo, if an admin uploads one.</p>
           <p style="margin:0 0 8px;font-size:13px;line-height:1.7"><strong>Device information</strong> — if you enable browser push notifications, the subscription your browser generates (not tied to your identity beyond your account) and a general browser/OS string, so a reminder can be delivered to that device. Your login session is a token kept in your browser's local storage, not a tracking cookie — nothing about your visit is shared with anyone else through it.</p>
           <p style="margin:0 0 16px;font-size:13px;line-height:1.7"><strong>Anything you send us directly</strong> — a bug report or feature request submitted through the Report / Request page, or a message to support.</p>
@@ -164,6 +166,16 @@
         <div id="help-panel-changelog" style="display:none">
         <div class="card" style="margin-bottom:16px">
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="CHANGELOG">CHANGELOG</h3>
+
+          <div style="border-left:3px solid var(--lc-orange);padding-left:12px;margin-bottom:14px">
+            <div style="font-size:12px;font-weight:700;color:var(--lc-orange);margin-bottom:4px">2026-12-29 — Storm Watch Nets (v2.65.0)</div>
+            <ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.7">
+              <li>New <strong>Storm Watch</strong> option on a net's Edit form. Its sessions get a <strong>⛈️ Storm Reports</strong> panel for logging hail, wind, flooding, damage and more, each with a place, a time and a point on the map.</li>
+              <li>Reports you publish appear on a new public page, <code>/storm-reports/&lt;org&gt;</code>, with a map and a list. By default it shows the nearest town and a rough map point, and "Trained spotter" or "Radio operator" instead of a call sign. Each of these is a setting on the net.</li>
+              <li>A report saved with no connection is kept on your device and sent when the connection is back, like check-ins.</li>
+              <li>Bug fix: a link to one organization's Public Incident Map now previews with that organization's name.</li>
+            </ul>
+          </div>
 
           <div style="border-left:3px solid var(--lc-orange);padding-left:12px;margin-bottom:14px">
             <div style="font-size:12px;font-weight:700;color:var(--lc-orange);margin-bottom:4px">2026-12-22 — Running a Net on Paper (v2.64.0)</div>
@@ -1675,6 +1687,7 @@
                 <a href="#" style="color:var(--lc-blue)" onclick="return jumpToHelp('ares','help-sec-ares-mode')" data-i18n="Activation &amp; Incident Response">Activation &amp; Incident Response</a>
                 <a href="#" style="color:var(--lc-blue)" onclick="return jumpToHelp('ares','help-sec-ares-activation')" data-i18n="Activation Mode">Activation Mode</a>
                 <a href="#" style="color:var(--lc-blue)" onclick="return jumpToHelp('ares','help-sec-netcontrol-rotation')" data-i18n="Net Control's Rotation Schedule">Net Control's Rotation Schedule</a>
+                <a href="#" style="color:var(--lc-blue)" onclick="return jumpToHelp('ares','help-sec-storm')" data-i18n="Storm Watch Nets">Storm Watch Nets</a>
                 <a href="#" style="color:var(--lc-blue)" onclick="return jumpToHelp('ares','help-sec-log-past')" data-i18n="Log a Past Net">Log a Past Net</a>
               </div>
             </div>
@@ -1904,6 +1917,16 @@ Thank you all for checking in. This net is now closed.</pre>
           <p style="margin:0">Net Control can't be removed — an activation always has one — but it can be handed off, and its rotation replanned, as many times as the activation needs.</p>
         </div>
 
+        <div class="card" style="margin-bottom:16px" id="help-sec-storm">
+          <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="STORM WATCH NETS">STORM WATCH NETS</h3>
+          <p style="margin:0 0 8px">Check <strong>Storm Watch</strong> on a net's Edit form, ham or GMRS. Every session of that net then has a <strong>⛈️ Storm Reports</strong> panel above Expected Stations.</p>
+          <p style="margin:0 0 8px"><strong>Taking a report:</strong> enter who called it in, what it is, and the nearest town or crossroads. The rest is optional. Leave the time blank if they're seeing it now. Click the map to mark the spot. <strong>🌐</strong> marks what the public can see, and <strong>🔒</strong> what stays with net control, so keep names and home addresses out of the 🌐 boxes.</p>
+          <p style="margin:0 0 8px"><strong>Publishing:</strong> nothing is public until you press <strong>Publish</strong>, or <strong>Save and publish</strong>. The public page is <code>/storm-reports/&lt;org&gt;</code>; <strong>Public page ↗</strong> in the panel opens yours, and that's the link to share. If you edit a published report, the public page shows the correction. <strong>Withdraw</strong> takes it off the public page and keeps it in the log.</p>
+          <p style="margin:0 0 8px"><strong>The Weather Service:</strong> NetControl doesn't send reports to the National Weather Service. Pass them on the way your group normally does, then press <strong>Mark passed to Weather Service</strong> to note the time.</p>
+          <p style="margin:0 0 8px"><strong>Settings</strong> on the net's Edit form: whether each report waits for you to publish it, whether the public sees call signs, whether they see the exact location, and how many hours reports stay up after the net ends (24 to start with). A change applies to reports that are already public too, except the first one.</p>
+          <p style="margin:0">All reports, published or not, are in the session's <strong>ICS-205 / Net Log</strong>, and <strong>⬇ CSV</strong> in the panel downloads them.</p>
+        </div>
+
         <div class="card" style="margin-bottom:16px" id="help-sec-log-past">
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="LOG A PAST NET">LOG A PAST NET</h3>
           <p style="margin:0 0 8px">Sometimes a net forms quickly with no access to the web tool. Click <strong>🕐 Log Past Net</strong> next to <strong>▶ Start New Session</strong> to enter it after the fact — set the <strong>Date &amp; Time of Net</strong> (month/day/time — always this year), and optionally who ran <strong>Net Control</strong> and, if the net carries one, the <strong>Broadcaster</strong>. Both default to whoever's scheduled or started the session for a normal session; for a logged one, set them directly since whoever's backfilling the log may not be who actually ran it.</p>
@@ -2022,7 +2045,7 @@ sudo -u postgres psql -d ham_net_tracker -c "CREATE EXTENSION pg_stat_statements
   <script>document.getElementById('app-footer-year').textContent = new Date().getFullYear();</script>
 </div>
   <script src="/static/js/state.js?v=25"></script>
-  <script src="/static/js/utils.js?v=24"></script>
+  <script src="/static/js/utils.js?v=25"></script>
   <script src="/static/js/auth.js?v=42"></script>
   <script src="/static/js/theme.js?v=1"></script>
   <script src="/static/js/i18n.js?v=4"></script>

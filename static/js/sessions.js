@@ -527,6 +527,7 @@ async function loadSessionLive(sessionId) {
     await loadCheckins();
     if (!ended) await refreshOfflineQueueBanner();
     await loadTrafficMessages();
+    await initStormForSession();
     // DMR: init or stop polling based on session state
     if (!ended) {
       await initDmrForSession(currentNetId);

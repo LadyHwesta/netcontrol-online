@@ -826,6 +826,15 @@ MIGRATIONS = [
      "ALTER TABLE organizations ADD COLUMN IF NOT EXISTS dapnet_password VARCHAR(200)"),
     ("organizations: dapnet_transmitter_groups",
      "ALTER TABLE organizations ADD COLUMN IF NOT EXISTS dapnet_transmitter_groups VARCHAR(200)"),
+
+    # Storm Watch nets (the storm_reports table itself is made by init_db()).
+    ("nets: storm watch columns",
+     """ALTER TABLE nets
+         ADD COLUMN IF NOT EXISTS storm_watch BOOLEAN NOT NULL DEFAULT FALSE,
+         ADD COLUMN IF NOT EXISTS storm_auto_publish BOOLEAN NOT NULL DEFAULT FALSE,
+         ADD COLUMN IF NOT EXISTS storm_show_callsign BOOLEAN NOT NULL DEFAULT FALSE,
+         ADD COLUMN IF NOT EXISTS storm_exact_location BOOLEAN NOT NULL DEFAULT FALSE,
+         ADD COLUMN IF NOT EXISTS storm_public_hours INTEGER NOT NULL DEFAULT 24"""),
 ]
 
 # ---------------------------------------------------------------------------

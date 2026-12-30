@@ -19,6 +19,9 @@ function renderNets() {
     const aresBadge = n.is_ares
       ? ' <span style="font-size:11px;background:var(--lc-orange);color:#000;border-radius:10px;padding:2px 8px;font-weight:700;vertical-align:middle">ACTIVATION</span>'
       : '';
+    const stormBadge = n.storm_watch
+      ? ` <span style="font-size:11px;background:#38bdf8;color:#000;border-radius:10px;padding:2px 8px;font-weight:700;vertical-align:middle">${t('STORM WATCH')}</span>`
+      : '';
     const gmrsBadge = n.net_type === 'gmrs'
       ? ' <span style="font-size:11px;background:#22c55e;color:#000;border-radius:10px;padding:2px 8px;font-weight:700;vertical-align:middle">GMRS</span>'
       : '';
@@ -47,7 +50,7 @@ function renderNets() {
     <div class="card" style="max-width:600px">
       <div class="card-header">
         <div>
-          <h2>${esc(n.name)}${gmrsBadge}${aresBadge}${sharedBadge}</h2>
+          <h2>${esc(n.name)}${gmrsBadge}${aresBadge}${stormBadge}${sharedBadge}</h2>
           ${n.frequency ? `<span class="text-muted" style="font-size:12px">📡 ${esc(n.frequency)}</span>` : ''}
           ${shareInfo}
         </div>
@@ -70,6 +73,7 @@ function showNetForm() {
   document.getElementById('net-desc').value = '';
   document.getElementById('net-script').value = '';
   document.getElementById('net-ares').checked = false;
+  fillStormSettings({});
   document.getElementById('net-has-broadcast').checked = false;
   document.getElementById('net-broadcast-label').value = '';
   onBroadcastToggle();
@@ -281,6 +285,7 @@ async function editNet(id) {
   document.getElementById('net-desc').value = n.description || '';
   document.getElementById('net-script').value = n.script || '';
   document.getElementById('net-ares').checked = !!n.is_ares;
+  fillStormSettings(n);
   document.getElementById('net-has-broadcast').checked = !!n.has_broadcast;
   document.getElementById('net-broadcast-label').value = n.broadcast_label || '';
   onBroadcastToggle();
@@ -354,9 +359,10 @@ async function saveNet() {
   const website = document.getElementById('net-website').value.trim() || null;
   const aprs_map_enabled = is_gmrs ? false : document.getElementById('net-aprs-map-enabled').checked;
   if (!name) return toast(t('Net name is required'), 'error');
+  if (!document.getElementById('net-storm-public-hours').checkValidity()) return toast(t('Storm reports can stay public for 0 to 168 hours after the net'), 'error');
   try {
     if (editNetId) {
-      await apiFetch(`/nets/${editNetId}`, { method: 'PUT', body: JSON.stringify({ name, frequency, dmr_talkgroup, description, script, net_type, is_ares, has_broadcast, broadcast_label, reminder_enabled, reminder_minutes_before, public_listed, activitypub_announce, activitypub_hashtags, aprs_map_enabled, band, mode, ctcss_tone, region, state, website }) });
+      await apiFetch(`/nets/${editNetId}`, { method: 'PUT', body: JSON.stringify({ name, frequency, dmr_talkgroup, description, script, net_type, is_ares, ...readStormSettings(), has_broadcast, broadcast_label, reminder_enabled, reminder_minutes_before, public_listed, activitypub_announce, activitypub_hashtags, aprs_map_enabled, band, mode, ctcss_tone, region, state, website }) });
       // Sharing also has its own "Save Sharing" button below, but folding it into
       // this main save too means checking a share box and clicking the obvious
       // "save the form" button actually persists it -- previously that button
@@ -369,7 +375,7 @@ async function saveNet() {
       await saveAprsConfigIfVisible(editNetId);
       toast(t('Net updated'));
     } else {
-      await apiFetch('/nets', { method: 'POST', body: JSON.stringify({ name, frequency, dmr_talkgroup, description, script, net_type, is_ares, has_broadcast, broadcast_label, reminder_enabled, reminder_minutes_before, public_listed, activitypub_announce, activitypub_hashtags, aprs_map_enabled, band, mode, ctcss_tone, region, state, website }) });
+      await apiFetch('/nets', { method: 'POST', body: JSON.stringify({ name, frequency, dmr_talkgroup, description, script, net_type, is_ares, ...readStormSettings(), has_broadcast, broadcast_label, reminder_enabled, reminder_minutes_before, public_listed, activitypub_announce, activitypub_hashtags, aprs_map_enabled, band, mode, ctcss_tone, region, state, website }) });
       toast(t('Net created'));
     }
     cancelNetForm();

@@ -57,7 +57,7 @@
 // silently ungated by app-shell caching and unavailable offline. Bumping a
 // shared file's version anywhere means bumping it in this list AND in every
 // one of the five precached pages' own tags, all to the same number.
-const CACHE_NAME = 'netcontrol-online-shell-v131';
+const CACHE_NAME = 'netcontrol-online-shell-v132';
 
 const PRECACHE_URLS = [
   '/',
@@ -70,21 +70,23 @@ const PRECACHE_URLS = [
   '/assignments',
   '/fediverse',
   '/static/offline.html',
-  '/static/app.css?v=40',
+  '/static/app.css?v=41',
   '/static/vendor/leaflet/leaflet.css?v=1',
   '/static/vendor/cropperjs/cropper.min.css?v=1',
   '/static/vendor/cropperjs/cropper.min.js?v=1',
   '/static/js/state.js?v=25',
   '/static/js/i18n.js?v=4',
-  '/static/js/utils.js?v=24',
+  '/static/js/utils.js?v=25',
   '/static/js/auth.js?v=42',
   '/static/js/theme.js?v=1',
   '/static/js/views.js?v=19',
   '/static/js/branding.js?v=25',
   '/static/js/report.js?v=21',
-  '/static/js/nets.js?v=39',
-  '/static/js/sessions.js?v=38',
-  '/static/js/checkins.js?v=48',
+  '/static/js/nets.js?v=40',
+  '/static/js/sessions.js?v=39',
+  '/static/js/checkins.js?v=49',
+  '/static/js/storm-map.js?v=1',
+  '/static/js/storm.js?v=1',
   '/static/js/paper.js?v=5',
   '/static/js/history.js?v=23',
   '/static/js/orgs.js?v=1',
@@ -103,7 +105,7 @@ const PRECACHE_URLS = [
   '/static/js/fediverse.js?v=3',
   '/static/vendor/leaflet/leaflet.js?v=1',
   '/static/js/app.js?v=28',
-  '/static/js/offline-queue.js?v=2',
+  '/static/js/offline-queue.js?v=3',
   '/static/js/pwa.js?v=2',
   '/manifest.json',
   '/static/icons/icon-192.png',
@@ -160,7 +162,7 @@ self.addEventListener('fetch', event => {
 });
 
 // ── Background Sync (best-effort — see file header) ──────────────────────
-importScripts('/static/js/offline-queue.js?v=2');
+importScripts('/static/js/offline-queue.js?v=3');
 
 self.addEventListener('sync', event => {
   if (event.tag === 'sync-checkins') {

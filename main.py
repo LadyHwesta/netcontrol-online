@@ -36,7 +36,7 @@ from routers.helpers import STATIC_DIR, UPLOADS_DIR, _get_setting, _public_base_
 from routers import (
     activitypub, admin, aprs, assignments, auth, callsign_lookup, checkins, dapnet, digital_voice, evac_zones,
     expected_stations, fediverse, history, incident_feed, incidents, maintenance, nets, orgs, paper, public, push, schedules,
-    sessions, support, tactical, traffic, translation, system_settings,
+    sessions, storm, support, tactical, traffic, translation, system_settings,
 )
 
 load_dotenv()
@@ -88,7 +88,7 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="NetControl Online", version="2.64.0", lifespan=lifespan)
+app = FastAPI(title="NetControl Online", version="2.65.0", lifespan=lifespan)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -118,6 +118,7 @@ app.include_router(expected_stations.router)
 app.include_router(paper.router)
 app.include_router(dapnet.router)
 app.include_router(traffic.router)
+app.include_router(storm.router)
 app.include_router(history.router)
 app.include_router(callsign_lookup.router)
 app.include_router(schedules.router)
@@ -253,13 +254,14 @@ def serve_service_worker():
 
 @app.get("/robots.txt", include_in_schema=False)
 def robots_txt(request: Request):
-    """Everything here requires a login except the public /directory and
-    /live pages (org-scoped net info) — steer crawlers to just those, and
+    """Everything here requires a login except the public /directory,
+    /live and /storm-reports pages (org-scoped net info) — steer crawlers to just those, and
     point them at the sitemap for the actual per-org URLs to index."""
     lines = [
         "User-agent: *",
         "Allow: /directory",
         "Allow: /live",
+        "Allow: /storm-reports",
         "Disallow: /",
         "",
         f"Sitemap: {_public_base_url(request)}/sitemap.xml",

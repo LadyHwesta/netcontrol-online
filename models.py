@@ -269,6 +269,14 @@ class Net(Base):
     description = Column(Text, nullable=True)
     net_type = Column(String(10), nullable=False, default='ham')  # 'ham' | 'gmrs'
     is_ares = Column(Boolean, default=False, nullable=False)  # Activation & Incident Response toggle — evac zone tracking, tactical positions, traffic log (issue follow-up: both net types, was ham-only)
+    # Storm Watch: net control logs storm reports (StormReport) and publishes them
+    # on /storm-reports/<org>. The rest say what the public sees; each starts at
+    # the more private choice.
+    storm_watch = Column(Boolean, default=False, server_default="false", nullable=False)
+    storm_auto_publish = Column(Boolean, default=False, server_default="false", nullable=False)     # else each one waits for Publish
+    storm_show_callsign = Column(Boolean, default=False, server_default="false", nullable=False)    # else "Trained spotter" / "Radio operator"
+    storm_exact_location = Column(Boolean, default=False, server_default="false", nullable=False)   # else the nearest town and a rounded map point
+    storm_public_hours = Column(Integer, default=24, server_default="24", nullable=False)           # kept up this long after the session ends
     dmr_talkgroup = Column(String(20), nullable=True)  # Default DMR talk group for check-ins (ham only)
     script = Column(Text, nullable=True)  # Net control script, shown alongside the check-in screen
     has_broadcast = Column(Boolean, default=False, nullable=False)  # e.g. a Newsline segment carried during the net
@@ -378,6 +386,7 @@ class NetSession(Base):
     operator = relationship("User", back_populates="sessions")
     checkins = relationship("Checkin", back_populates="session", cascade="all, delete-orphan")
     traffic_messages = relationship("TrafficMessage", back_populates="session", cascade="all, delete-orphan")
+    storm_reports = relationship("StormReport", back_populates="session", cascade="all, delete-orphan")
     tactical_positions = relationship("TacticalPosition", back_populates="session", cascade="all, delete-orphan")
     net_control_shifts = relationship("NetControlShift", back_populates="session", cascade="all, delete-orphan")
 
@@ -750,6 +759,45 @@ class TrafficMessage(Base):
 
     def __repr__(self):
         return f"<TrafficMessage #{self.msg_number} from={self.origin_callsign}>"
+
+
+class StormReport(Base):
+    """One storm report taken during a Storm Watch net (routers/storm.py).
+    Only `description` and `place` are ever public as typed; `notes`,
+    `exact_location`, the exact point and the reporter's name are for net
+    control, apart from what the net's storm_* settings allow."""
+    __tablename__ = "storm_reports"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(Integer, ForeignKey("net_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    callsign = Column(String(20), nullable=False)
+    name = Column(String(100), nullable=True)
+    trained = Column(Boolean, default=False, nullable=False)   # trained spotter
+    kind = Column(String(20), nullable=False)                  # a key of routers/storm.py's KINDS
+    detail = Column(String(20), nullable=True)                 # e.g. "funnel_cloud", "gust", "last_24h"
+    amount = Column(Float, nullable=True)                      # in the kind's own unit (inches or mph)
+    measured = Column(Boolean, default=False, nullable=False)  # else estimated
+    description = Column(String(500), nullable=True)
+    place = Column(String(200), nullable=False)                # nearest town or crossroads
+    exact_location = Column(String(300), nullable=True)
+    lat = Column(Float, nullable=True)
+    lon = Column(Float, nullable=True)
+    notes = Column(Text, nullable=True)
+    urgent = Column(Boolean, default=False, nullable=False)
+    observed_at = Column(UTCDateTime, nullable=False)          # when it was seen, not when it was called in
+    nws_at = Column(UTCDateTime, nullable=True)                # when net control passed it to the Weather Service
+    published_at = Column(UTCDateTime, nullable=True)
+    withdrawn_at = Column(UTCDateTime, nullable=True)
+    client_ref = Column(String(40), nullable=True)             # from the browser, so one sent twice is saved once
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False)
+    updated_at = Column(UTCDateTime, nullable=True)            # last correction to what it says
+
+    session = relationship("NetSession", back_populates="storm_reports")
+
+    __table_args__ = (UniqueConstraint("session_id", "client_ref", name="uq_storm_report_client_ref"),)
+
+    def __repr__(self):
+        return f"<StormReport {self.kind} from={self.callsign}>"
 
 
 class StationRemark(Base):

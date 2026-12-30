@@ -7,7 +7,11 @@ async function apiFetch(path, opts = {}) {
   const res = await fetch(API + path, { ...opts, headers });
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail || res.statusText);
+  if (!res.ok) {
+    // A list of what's wrong with the fields, rather than one message.
+    const detail = Array.isArray(data.detail) ? data.detail.map(d => String(d.msg).replace(/^Value error, /, '')).join('. ') : data.detail;
+    throw new Error(detail || res.statusText);
+  }
   return data;
 }
 

@@ -5,6 +5,7 @@ and their supporting JSON APIs.
 
 import html
 import json
+import re
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -28,36 +29,19 @@ _PROJECT_ROOT = STATIC_DIR.parent
 
 
 def _inject_seo_meta(html_content: str, *, title: str, description: str, canonical_path: str, request: Request) -> str:
-    """Overwrite the placeholder SEO tags (see the id="seo-*" elements in
-    directory.html/public.html) with org-specific values before serving.
+    """Overwrite the placeholder SEO tags (the id="seo-*" elements in each
+    public page) with org-specific values before serving.
     Done server-side, not by the pages' own client-side JS, because search
     crawlers and link-preview bots (Slack, social media) generally read only
     the initial HTML response and don't execute JavaScript — a client-side
     document.title update alone would be invisible to them."""
     canonical_url = str(request.base_url).rstrip("/") + canonical_path
-    esc_title = html.escape(title)
-    esc_desc = html.escape(description)
-    esc_url = html.escape(canonical_url)
-    replacements = {
-        '<title id="seo-title">Net Directory — NetControl Online</title>': f'<title id="seo-title">{esc_title}</title>',
-        '<title id="seo-title">Live Nets — NetControl Online</title>': f'<title id="seo-title">{esc_title}</title>',
-        'id="seo-description" name="description" content="Browse amateur radio and GMRS nets — schedules, frequencies, and how to check in."':
-            f'id="seo-description" name="description" content="{esc_desc}"',
-        'id="seo-description" name="description" content="See which amateur radio and GMRS nets are on the air right now, with live check-in rosters."':
-            f'id="seo-description" name="description" content="{esc_desc}"',
-        'id="seo-canonical" rel="canonical" href="/directory"': f'id="seo-canonical" rel="canonical" href="{esc_url}"',
-        'id="seo-canonical" rel="canonical" href="/live"': f'id="seo-canonical" rel="canonical" href="{esc_url}"',
-        'id="seo-og-title" property="og:title" content="Net Directory — NetControl Online"': f'id="seo-og-title" property="og:title" content="{esc_title}"',
-        'id="seo-og-title" property="og:title" content="Live Nets — NetControl Online"': f'id="seo-og-title" property="og:title" content="{esc_title}"',
-        'id="seo-og-description" property="og:description" content="Browse amateur radio and GMRS nets — schedules, frequencies, and how to check in."':
-            f'id="seo-og-description" property="og:description" content="{esc_desc}"',
-        'id="seo-og-description" property="og:description" content="See which amateur radio and GMRS nets are on the air right now, with live check-in rosters."':
-            f'id="seo-og-description" property="og:description" content="{esc_desc}"',
-        'id="seo-og-url" property="og:url" content="/directory"': f'id="seo-og-url" property="og:url" content="{esc_url}"',
-        'id="seo-og-url" property="og:url" content="/live"': f'id="seo-og-url" property="og:url" content="{esc_url}"',
-    }
-    for old, new in replacements.items():
-        html_content = html_content.replace(old, new)
+    html_content = re.sub(r'(<title id="seo-title">)[^<]*', lambda m: m[1] + html.escape(title), html_content)
+    for tag_id, attr, value in (
+        ("seo-description", "content", description), ("seo-canonical", "href", canonical_url),
+        ("seo-og-title", "content", title), ("seo-og-description", "content", description), ("seo-og-url", "content", canonical_url),
+    ):
+        html_content = re.sub(rf'(id="{tag_id}"[^>]*? {attr}=")[^"]*', lambda m: m[1] + html.escape(value), html_content)
     return html_content
 
 
@@ -132,6 +116,7 @@ async def public_active_sessions(org: Optional[str] = None, db: AsyncSession = D
             "frequency": net.frequency,
             "started_at": s.started_at.isoformat(),
             "checkin_count": count,
+            "storm_watch": net.storm_watch,
             "aprs_map_enabled": net.aprs_map_enabled,
             "aprs_positions": aprs_positions,
             "aprs_source": aprs_source,   # "aprs_fi" | "relay" | None -- required aprs.fi credit on the map

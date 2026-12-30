@@ -28,11 +28,13 @@ function _openOfflineDb() {
   });
 }
 
-async function queueCheckin(sessionId, payload, token) {
+// path is added to /sessions/<id>/ when it's sent; older records have none.
+async function queueCheckin(sessionId, payload, token, path = 'checkins') {
   const db = await _openOfflineDb();
   const record = {
     id: (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`),
     session_id: sessionId,
+    path,
     payload,
     token,
     queued_at: new Date().toISOString(),
@@ -46,6 +48,12 @@ async function queueCheckin(sessionId, payload, token) {
   });
   db.close();
   return record;
+}
+
+// Storm reports wait in the same queue. Their client_ref keeps one that did
+// arrive, but whose answer was lost, from being saved twice.
+function queueStormReport(sessionId, payload, token) {
+  return queueCheckin(sessionId, payload, token, 'storm-reports');
 }
 
 async function getAllPendingCheckins() {
@@ -155,7 +163,7 @@ async function flushCheckinQueue() {
     if (item.status !== 'pending') continue;  // already 'sending' elsewhere, or 'failed'
     if (!(await _claimItem(item.id))) continue;  // lost the race — someone else is sending it
     try {
-      const res = await fetch(`/sessions/${item.session_id}/checkins`, {
+      const res = await fetch(`/sessions/${item.session_id}/${item.path || 'checkins'}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -169,7 +177,7 @@ async function flushCheckinQueue() {
       } else if (res.status >= 400 && res.status < 500) {
         // Unrecoverable by retrying (expired token, session gone, bad payload) — stop.
         const data = await res.json().catch(() => ({}));
-        await _markQueuedCheckinFailed(item.id, data.detail || res.statusText);
+        await _markQueuedCheckinFailed(item.id, typeof data.detail === 'string' ? data.detail : res.statusText);
         changed = true;
       } else {
         await _resetToPending(item.id);  // 5xx — leave pending, try again next pass

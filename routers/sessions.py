@@ -19,6 +19,7 @@ from models import ActivationSchedule, Checkin, Net, NetControlShift, NetSession
 from routers.deps import get_current_user
 from routers.helpers import _get_net_for_user, _get_session_for_user, _net_has_prior_checkin_history, _preferred_names_for_net, _tactical_callsigns_for_session
 from routers.schedules import _duty_labels_for_session
+from routers.storm import describe, session_storm_reports
 
 router = APIRouter()
 
@@ -397,6 +398,24 @@ async def session_ics205(
         <th>Type</th><th>Status</th><th>Notes</th></tr></thead>
         <tbody>{traffic_rows}</tbody></table>"""
 
+    storm_section = ""
+    if storm_reports := list(reversed(await session_storm_reports(session_id, db))):
+        storm_rows = ""
+        for i, r in enumerate(storm_reports, 1):
+            where = r.place + (f" ({r.exact_location})" if r.exact_location else "")
+            what = describe(r) + (f". {r.description}" if r.description else "")
+            marks = [m for m, on in (("URGENT", r.urgent), ("Withdrawn", r.withdrawn_at)) if on]
+            storm_rows += (
+                f"<tr><td>{i}</td><td>{r.observed_at.strftime('%H%MZ')}</td><td>{html.escape(r.callsign)}</td>"
+                f"<td>{html.escape(what)}{' <strong>' + ', '.join(marks) + '</strong>' if marks else ''}</td><td>{html.escape(where)}</td>"
+                f"<td>{r.nws_at.strftime('%H%MZ') if r.nws_at else '—'}</td><td>{html.escape(r.notes or '')}</td></tr>\n"
+            )
+        storm_section = f"""
+        <h3>Storm Reports ({len(storm_reports)})</h3>
+        <table><thead><tr><th>#</th><th>Seen (UTC)</th><th>From</th><th>Report</th><th>Location</th>
+        <th>To Weather Service</th><th>Notes</th></tr></thead>
+        <tbody>{storm_rows}</tbody></table>"""
+
     net_name_esc = html.escape(net.name) if net else 'Net'
     op_callsign_esc = html.escape(op_callsign)
     freq_esc = html.escape(freq)
@@ -446,6 +465,7 @@ async def session_ics205(
   <tbody>{checkin_rows}</tbody>
 </table>
 {traffic_section}
+{storm_section}
 
 <p style="margin-top:24px;font-size:9pt;color:#555">
   Prepared by: {op_callsign_esc} &nbsp;|&nbsp; Printed: <span id="print-ts"></span>

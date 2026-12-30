@@ -5,7 +5,7 @@ Net routes + Net share management endpoints.
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,6 +40,11 @@ class NetCreate(BaseModel):
     description: Optional[str] = None
     net_type: str = "ham"       # "ham" | "gmrs"
     is_ares: bool = False       # Activation & Incident Response toggle -- works for both net types (issue follow-up: previously ham-only, forced False for GMRS)
+    storm_watch: bool = False   # storm reports and their public page (routers/storm.py); works for both net types
+    storm_auto_publish: bool = False
+    storm_show_callsign: bool = False
+    storm_exact_location: bool = False
+    storm_public_hours: int = Field(24, ge=0, le=168)   # after the session ends
     dmr_talkgroup: Optional[str] = None   # ham only
     script: Optional[str] = None   # net control script, shown alongside the check-in screen
     has_broadcast: bool = False    # e.g. a Newsline segment carried during the net
@@ -155,6 +160,11 @@ async def create_net(data: NetCreate, current_user: User = Depends(get_current_u
         description=data.description,
         net_type=net_type,
         is_ares=data.is_ares,
+        storm_watch=data.storm_watch,
+        storm_auto_publish=data.storm_auto_publish,
+        storm_show_callsign=data.storm_show_callsign,
+        storm_exact_location=data.storm_exact_location,
+        storm_public_hours=data.storm_public_hours,
         dmr_talkgroup=data.dmr_talkgroup or None if net_type == "ham" else None,
         script=data.script,
         has_broadcast=data.has_broadcast,
@@ -196,6 +206,11 @@ async def update_net(net_id: int, data: NetCreate, current_user: User = Depends(
     net.description = data.description
     net.net_type = net_type
     net.is_ares = data.is_ares
+    net.storm_watch = data.storm_watch
+    net.storm_auto_publish = data.storm_auto_publish
+    net.storm_show_callsign = data.storm_show_callsign
+    net.storm_exact_location = data.storm_exact_location
+    net.storm_public_hours = data.storm_public_hours
     net.dmr_talkgroup = data.dmr_talkgroup or None if net_type == "ham" else None
     net.script = data.script
     net.has_broadcast = data.has_broadcast

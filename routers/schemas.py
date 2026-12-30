@@ -59,6 +59,11 @@ class NetOut(BaseModel):
     description: Optional[str]
     net_type: str
     is_ares: bool
+    storm_watch: bool = False
+    storm_auto_publish: bool = False
+    storm_show_callsign: bool = False
+    storm_exact_location: bool = False
+    storm_public_hours: int = 24
     dmr_talkgroup: Optional[str] = None
     script: Optional[str] = None
     has_broadcast: bool = False

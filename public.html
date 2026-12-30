@@ -317,7 +317,7 @@
 <script>document.getElementById('footer-year').textContent = new Date().getFullYear();</script>
 
 <script src="/static/js/state.js?v=25"></script>
-<script src="/static/js/utils.js?v=24"></script>
+<script src="/static/js/utils.js?v=25"></script>
 <script src="/static/js/i18n.js?v=4"></script>
 <script src="/static/vendor/leaflet/leaflet.js?v=1"></script>
 <script src="/static/js/aprs-map.js?v=41"></script>
@@ -423,6 +423,7 @@
               <span>⏱ ${t('On air')} <strong>${elapsed(s.started_at)}</strong> (${t('started')} ${formatTime(s.started_at)})</span>
               ${s.ncs_callsign ? `<span>🎙 ${t('NCS')}: <strong>${esc(s.ncs_callsign)}</strong>${s.ncs_name ? ' — ' + esc(s.ncs_name) : ''}</span>` : ''}
               ${s.broadcaster_callsign ? `<span>📻 ${esc(s.broadcast_label || t('Broadcaster'))}: <strong>${esc(s.broadcaster_callsign)}</strong>${s.broadcaster_name ? ' — ' + esc(s.broadcaster_name) : ''}</span>` : ''}
+              ${s.storm_watch ? `<a href="/storm-reports/${encodeURIComponent(orgSlugFromPath())}" onclick="event.stopPropagation()" style="color:var(--lc-blue)">⛈️ ${t('Storm reports')}</a>` : ''}
             </div>
           </div>
           <div style="text-align:center;padding-top:2px">

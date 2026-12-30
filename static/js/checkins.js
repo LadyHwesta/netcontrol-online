@@ -260,18 +260,21 @@ async function refreshOfflineQueueBanner() {
   const failedCount = pending.filter(p => p.status === 'failed').length;
   const waitingCount = pending.length - failedCount;
   document.getElementById('offline-queue-summary').textContent =
-    (waitingCount ? `⏳ ${tn(waitingCount, '{n} check-in waiting to sync', '{n} check-ins waiting to sync')}` : '')
+    (waitingCount ? `⏳ ${tn(waitingCount, '{n} entry waiting to be sent', '{n} entries waiting to be sent')}` : '')
     + (failedCount ? `${waitingCount ? ' · ' : ''}⚠ ${t('{n} failed').replace('{n}', failedCount)}` : '');
+  // Only storm reports have a place, and what one says shouldn't be lost with it.
+  const what = p => p.path === 'storm-reports'
+    ? `<span style="font-size:12px;overflow-wrap:anywhere">⛈️ ${esc([stormTitle(p.payload), p.payload.place, p.payload.description].filter(Boolean).join(' · '))}</span>` : '';
   document.getElementById('offline-queue-list').innerHTML = pending.map(p => {
     if (p.status === 'failed') {
       return `<div style="display:flex;align-items:center;gap:8px;margin-top:3px">
-        <span class="callsign" style="color:var(--lc-red)">${esc(p.payload.callsign)}</span>
+        <span class="callsign" style="color:var(--lc-red)">${esc(p.payload.callsign)}</span>${what(p)}
         <span class="text-muted" style="font-size:11px">${esc(p.last_error || t('failed'))}</span>
         <button class="btn btn-ghost btn-sm" onclick="dismissFailedCheckin('${p.id}')" style="margin-left:auto">${t('Dismiss')}</button>
       </div>`;
     }
     return `<div style="display:flex;align-items:center;gap:8px;margin-top:3px">
-      <span class="callsign">${esc(p.payload.callsign)}</span>
+      <span class="callsign">${esc(p.payload.callsign)}</span>${what(p)}
       <span class="text-muted" style="font-size:11px">${t('queued')} ${fmt(p.queued_at)}</span>
     </div>`;
   }).join('');
@@ -283,6 +286,7 @@ async function retryOfflineQueue() {
   if (changed) {
     const beforeIds = new Set(lastKnownCheckins.map(c => c.id));
     await loadCheckins();
+    await loadStormReports();
     // Newly-appeared rows just landed via the offline queue — highlight them
     // like a fresh check-in so a late sync doesn't look like old news.
     lastKnownCheckins.filter(c => !beforeIds.has(c.id)).forEach(c => markRecentCheckin(c.id));
@@ -530,6 +534,7 @@ function renderCheckinsHeader() {
 
 function renderCheckins(checkins) {
   lastKnownCheckins = checkins;
+  fillStormCallsigns();
   const list = document.getElementById('checkins-list');
   const empty = document.getElementById('checkins-empty');
   const count = document.getElementById('checkin-count-label');

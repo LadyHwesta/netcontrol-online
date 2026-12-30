@@ -1,0 +1,341 @@
+"""
+Storm Watch nets: storm reports taken by net control during a session, and
+the public page that shows the ones they publish.
+
+What the public gets is built in one place, _to_public(). Nothing else may
+hand a StormReport to someone who isn't signed in.
+"""
+
+import csv
+import io
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field, field_validator, model_validator
+from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from database import get_db
+from models import Net, NetSession, Organization, StormReport, User, utcnow
+from routers.deps import get_current_user
+from routers.helpers import STATIC_DIR, _get_session_for_user
+from routers.orgs import _org_to_out
+from routers.public import _inject_seo_meta
+from routers.schemas import OrganizationOut
+
+router = APIRouter()
+
+# Labels are here for the printed log and CSV; the pages have their own,
+# translatable copy in static/js/storm-map.js.
+KINDS = {
+    "tornado":  {"label": "Tornado / funnel cloud", "unit": None, "details": {"tornado": "Tornado", "funnel_cloud": "Funnel cloud", "wall_cloud": "Wall cloud"}},
+    "hail":     {"label": "Hail", "unit": "in", "max": 12, "details": {}},
+    "wind":     {"label": "Wind", "unit": "mph", "max": 300, "details": {"gust": "Gust", "sustained": "Sustained"}},
+    "flooding": {"label": "Flooding", "unit": None, "details": {"rising": "Water rising", "road": "Over a road", "buildings": "In buildings"}},
+    "rain":     {"label": "Heavy rain", "unit": "in", "max": 60, "details": {"last_hour": "In the last hour", "last_24h": "In the last 24 hours", "storm_total": "Storm total"}},
+    "snow_ice": {"label": "Snow / ice", "unit": "in", "max": 200, "details": {"snow": "Snow", "ice": "Ice", "sleet": "Sleet"}},
+    "damage":   {"label": "Damage", "unit": None, "details": {"trees": "Trees down", "power_lines": "Power lines down", "building": "Building damage"}},
+    "other":    {"label": "Other", "unit": None, "details": {}},
+}
+
+# The public map point is moved to the middle of a square this many degrees
+# across, which puts it within about a mile. Always the same square for the
+# same point, so several reports from one house can't be averaged.
+PUBLIC_GRID = 0.02
+
+
+class StormReportIn(BaseModel):
+    callsign: str = Field(min_length=1, max_length=20)
+    name: Optional[str] = Field(None, max_length=100)
+    trained: bool = False
+    kind: str
+    detail: Optional[str] = None
+    amount: Optional[float] = Field(None, gt=0, allow_inf_nan=False)
+    measured: bool = False
+    description: Optional[str] = Field(None, max_length=500)
+    place: str = Field(min_length=1, max_length=200)
+    exact_location: Optional[str] = Field(None, max_length=300)
+    lat: Optional[float] = Field(None, ge=-90, le=90)
+    lon: Optional[float] = Field(None, ge=-180, le=180)
+    notes: Optional[str] = Field(None, max_length=2000)
+    urgent: bool = False
+    observed_at: Optional[datetime] = None   # none = now
+
+    @field_validator("callsign", "name", "description", "place", "exact_location", "notes", "detail", mode="before")
+    @classmethod
+    def trimmed(cls, v):
+        return (v.strip() or None) if isinstance(v, str) else v
+
+    @field_validator("observed_at")
+    @classmethod
+    def with_time_zone(cls, v):
+        return v.replace(tzinfo=timezone.utc) if v and v.tzinfo is None else v
+
+    @model_validator(mode="after")
+    def fits_its_kind(self):
+        kind = KINDS.get(self.kind)
+        if not kind:
+            raise ValueError("Unknown kind of report")
+        if self.detail and self.detail not in kind["details"]:
+            raise ValueError("That detail doesn't go with this kind of report")
+        if not kind["unit"]:
+            self.amount = None
+        elif self.amount and self.amount > kind["max"]:
+            raise ValueError(f"{self.amount:g} {kind['unit']} is more than is possible; check the number")
+        if self.amount is None:
+            self.measured = False
+        if (self.lat is None) != (self.lon is None):
+            raise ValueError("Latitude and longitude go together")
+        self.callsign = self.callsign.upper()
+        return self
+
+
+class StormReportCreate(StormReportIn):
+    client_ref: Optional[str] = Field(None, max_length=40)
+    publish: bool = False   # straight away, in the same request
+
+
+class StormReportStatus(BaseModel):
+    """Only what's sent changes."""
+    published: Optional[bool] = None
+    withdrawn: Optional[bool] = None
+    passed_to_nws: Optional[bool] = None
+
+
+class StormReportOut(BaseModel):
+    id: int
+    session_id: int
+    callsign: str
+    name: Optional[str]
+    trained: bool
+    kind: str
+    detail: Optional[str]
+    amount: Optional[float]
+    measured: bool
+    description: Optional[str]
+    place: str
+    exact_location: Optional[str]
+    lat: Optional[float]
+    lon: Optional[float]
+    notes: Optional[str]
+    urgent: bool
+    observed_at: datetime
+    nws_at: Optional[datetime]
+    published_at: Optional[datetime]
+    withdrawn_at: Optional[datetime]
+    created_at: datetime
+    updated_at: Optional[datetime]
+
+    model_config = {"from_attributes": True}
+
+
+def _seen_at(value: Optional[datetime]) -> datetime:
+    now = utcnow()
+    if value and value > now + timedelta(minutes=10):
+        raise HTTPException(400, "The time it was seen is in the future")
+    return min(value, now) if value else now
+
+
+async def _get_report(report_id: int, user: User, db: AsyncSession) -> StormReport:
+    report = (await db.execute(select(StormReport).filter(StormReport.id == report_id))).scalar_one_or_none()
+    if not report:
+        raise HTTPException(404, "Report not found")
+    await _get_session_for_user(report.session_id, user, db)
+    return report
+
+
+async def session_storm_reports(session_id: int, db: AsyncSession) -> list[StormReport]:
+    return (await db.execute(
+        select(StormReport).filter(StormReport.session_id == session_id).order_by(StormReport.observed_at.desc(), StormReport.id.desc())
+    )).scalars().all()
+
+
+def describe(report: StormReport) -> str:
+    """The kind, detail and amount as one line, for the printed log and CSV."""
+    kind = KINDS.get(report.kind, KINDS["other"])
+    parts = [kind["label"]]
+    if report.detail:
+        parts.append(kind["details"].get(report.detail, report.detail))
+    if report.amount is not None:
+        parts.append(f"{report.amount:g} {kind['unit']} ({'measured' if report.measured else 'estimated'})")
+    return ", ".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# Net control
+# ---------------------------------------------------------------------------
+
+@router.get("/sessions/{session_id}/storm-reports", response_model=list[StormReportOut])
+async def list_storm_reports(session_id: int, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    await _get_session_for_user(session_id, current_user, db)
+    return await session_storm_reports(session_id, db)
+
+
+@router.post("/sessions/{session_id}/storm-reports", response_model=StormReportOut, status_code=201)
+async def create_storm_report(session_id: int, data: StormReportCreate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    session = await _get_session_for_user(session_id, current_user, db)
+    net = (await db.execute(select(Net).filter(Net.id == session.net_id))).scalar_one()
+    if not net.storm_watch:
+        raise HTTPException(400, "Storm Watch isn't turned on for this net")
+    already = select(StormReport).filter(StormReport.session_id == session_id, StormReport.client_ref == data.client_ref)
+    if data.client_ref and (sent_before := (await db.execute(already)).scalar_one_or_none()):
+        return sent_before
+    if session.is_offline_locked if session.is_offline else session.ended_at is not None:
+        raise HTTPException(400, "Session has ended")
+    values = data.model_dump(exclude={"publish"})
+    # A net logged afterwards happened when it says it did, not now.
+    values["observed_at"] = _seen_at(data.observed_at or (session.started_at if session.is_offline else None))
+    report = StormReport(session_id=session_id, **values)
+    if data.publish or net.storm_auto_publish:
+        report.published_at = utcnow()
+    db.add(report)
+    try:
+        await db.commit()
+    except IntegrityError:   # the same one, sent twice at once
+        await db.rollback()
+        return (await db.execute(already)).scalar_one()
+    await db.refresh(report)
+    return report
+
+
+@router.put("/storm-reports/{report_id}", response_model=StormReportOut)
+async def correct_storm_report(report_id: int, data: StormReportIn, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """A published report stays published, so the public page shows the correction."""
+    report = await _get_report(report_id, current_user, db)
+    values = data.model_dump()
+    values["observed_at"] = _seen_at(data.observed_at) if data.observed_at else report.observed_at
+    for field, value in values.items():
+        setattr(report, field, value)
+    report.updated_at = utcnow()
+    await db.commit()
+    await db.refresh(report)
+    return report
+
+
+@router.patch("/storm-reports/{report_id}/status", response_model=StormReportOut)
+async def set_storm_report_status(report_id: int, data: StormReportStatus, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Publish or take down, withdraw or bring back, passed to the Weather
+    Service or not. Withdrawing also takes it down, and bringing it back
+    doesn't publish it again. Works after the session has ended too."""
+    report = await _get_report(report_id, current_user, db)
+    now = utcnow()
+    if data.withdrawn is not None:
+        report.withdrawn_at = (report.withdrawn_at or now) if data.withdrawn else None
+        if data.withdrawn:
+            report.published_at = None
+    if data.published is not None:
+        if data.published and report.withdrawn_at:
+            raise HTTPException(400, "This report was withdrawn; bring it back first")
+        report.published_at = (report.published_at or now) if data.published else None
+    if data.passed_to_nws is not None:
+        report.nws_at = (report.nws_at or now) if data.passed_to_nws else None
+    await db.commit()
+    await db.refresh(report)
+    return report
+
+
+def _csv_safe(value) -> str:
+    """Spreadsheets run a cell that starts like a formula."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") and not isinstance(value, (int, float)) else text
+
+
+@router.get("/sessions/{session_id}/storm-reports/export")
+async def export_storm_reports(session_id: int, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    await _get_session_for_user(session_id, current_user, db)
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(["Seen At", "Report", "Urgent", "Description", "Place", "Exact Location", "Latitude", "Longitude", "Callsign", "Name",
+                     "Trained Spotter", "Notes", "Received At", "Passed To Weather Service At", "Published At", "Withdrawn At"])
+    when = lambda d: d.isoformat() if d else ""  # noqa: E731
+    for r in reversed(await session_storm_reports(session_id, db)):
+        writer.writerow([_csv_safe(v) for v in (
+            when(r.observed_at), describe(r), "Yes" if r.urgent else "", r.description, r.place, r.exact_location, r.lat, r.lon, r.callsign, r.name,
+            "Yes" if r.trained else "", r.notes, when(r.created_at), when(r.nws_at), when(r.published_at), when(r.withdrawn_at))])
+    return Response(out.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="storm_reports_{session_id}.csv"'})
+
+
+# ---------------------------------------------------------------------------
+# Public page
+# ---------------------------------------------------------------------------
+
+def _to_public(report: StormReport, net: Net) -> dict:
+    exact = net.storm_exact_location
+    blur = lambda v: round((v // PUBLIC_GRID + 0.5) * PUBLIC_GRID, 4)  # noqa: E731
+    lat, lon = report.lat, report.lon
+    if lat is not None and not exact:
+        lat, lon = blur(lat), blur(lon)
+    return {
+        "id": report.id,
+        "net_name": net.name,
+        "kind": report.kind,
+        "detail": report.detail,
+        "amount": report.amount,
+        "measured": report.measured,
+        "description": report.description,
+        "place": report.place,
+        "exact_location": report.exact_location if exact else None,
+        "lat": lat,
+        "lon": lon,
+        "approximate": not exact,
+        "callsign": report.callsign if net.storm_show_callsign else None,
+        "trained": report.trained,
+        "urgent": report.urgent,
+        "observed_at": report.observed_at.isoformat(),
+        "corrected": bool(report.updated_at and report.published_at and report.updated_at > report.published_at),
+    }
+
+
+@router.get("/public/storm-reports")
+async def public_storm_reports(org: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+    """One organization's published reports, no sign-in needed. Like
+    /public/active, not limited to nets in the public directory: publishing a
+    report is what makes it public."""
+    org_row = (await db.execute(select(Organization).filter(Organization.slug == (org or "default")))).scalar_one_or_none()
+    if not org_row:
+        raise HTTPException(404, "Organization not found")
+    storm_nets = (await db.execute(select(Net).filter(Net.org_id == org_row.id, Net.storm_watch == True))).scalars().all()  # noqa: E712
+    now = utcnow()
+    live, reports = [], []
+    for net in storm_nets:
+        sessions = (await db.execute(select(NetSession.id, NetSession.ended_at).filter(
+            NetSession.net_id == net.id,
+            or_(NetSession.ended_at == None, NetSession.ended_at > now - timedelta(hours=net.storm_public_hours)),  # noqa: E711
+        ))).all()
+        if any(s.ended_at is None for s in sessions):
+            live.append({"net_name": net.name, "frequency": net.frequency})
+        if sessions:
+            reports += [_to_public(r, net) for r in (await db.execute(select(StormReport).filter(
+                StormReport.session_id.in_([s.id for s in sessions]),
+                StormReport.published_at != None, StormReport.withdrawn_at == None,  # noqa: E711
+            ))).scalars().all()]
+    reports.sort(key=lambda r: (r["observed_at"], r["id"]), reverse=True)
+    return {"org_name": org_row.name, "live_nets": live, "reports": reports[:500]}
+
+
+@router.get("/public/storm-organizations", response_model=list[OrganizationOut])
+async def public_storm_organizations(db: AsyncSession = Depends(get_db)):
+    """For the picker at bare /storm-reports: organizations with a Storm
+    Watch net that is in the public directory."""
+    orgs = (await db.execute(
+        select(Organization).join(Net, Net.org_id == Organization.id)
+        .filter(Net.public_listed == True, Net.storm_watch == True).distinct().order_by(Organization.name)  # noqa: E712
+    )).scalars().all()
+    return [_org_to_out(o) for o in orgs]
+
+
+@router.get("/storm-reports", response_class=HTMLResponse, include_in_schema=False)
+@router.get("/storm-reports/{org_slug}", response_class=HTMLResponse, include_in_schema=False)
+async def public_storm_page(request: Request, org_slug: Optional[str] = None, db: AsyncSession = Depends(get_db)):
+    content = (STATIC_DIR.parent / "storm-reports.html").read_text(encoding="utf-8")
+    if org_slug:
+        org = (await db.execute(select(Organization).filter(Organization.slug == org_slug))).scalar_one_or_none()
+        if org:
+            content = _inject_seo_meta(
+                content, title=f"Storm Reports — {org.name}",
+                description=f"What radio operators with {org.name} are seeing in the current storm. Unconfirmed reports, not official warnings.",
+                canonical_path=f"/storm-reports/{org_slug}", request=request)
+    return HTMLResponse(content)

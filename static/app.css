@@ -1306,6 +1306,12 @@
       font-size: 15px;
     }
 
+    /* On a phone the pinned check-in form covers most of the screen, which
+       leaves no room to fill in a storm report. */
+    @media (max-width: 768px) {
+      .storm-watch-net #session-sticky-header { position: static !important; }
+    }
+
     /* ===== EVAC ZONE MAP — LIVE CHECK-IN BADGE (issue follow-up) ===== */
     /* A permanent Leaflet tooltip centered on a zone polygon that has at
        least one checked-in station reporting from it (evac-zone-map.js) --
