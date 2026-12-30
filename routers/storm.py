@@ -102,6 +102,9 @@ class StormReportStatus(BaseModel):
     """Only what's sent changes."""
     published: Optional[bool] = None
     withdrawn: Optional[bool] = None
+    cleared: Optional[bool] = None
+    cleared_by: Optional[str] = Field(None, max_length=20)     # these two only count with cleared=true
+    cleared_note: Optional[str] = Field(None, max_length=300)
     passed_to_nws: Optional[bool] = None
 
 
@@ -126,6 +129,9 @@ class StormReportOut(BaseModel):
     nws_at: Optional[datetime]
     published_at: Optional[datetime]
     withdrawn_at: Optional[datetime]
+    cleared_at: Optional[datetime]
+    cleared_by: Optional[str]
+    cleared_note: Optional[str]
     created_at: datetime
     updated_at: Optional[datetime]
 
@@ -219,7 +225,8 @@ async def correct_storm_report(report_id: int, data: StormReportIn, current_user
 async def set_storm_report_status(report_id: int, data: StormReportStatus, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """Publish or take down, withdraw or bring back, passed to the Weather
     Service or not. Withdrawing also takes it down, and bringing it back
-    doesn't publish it again. Works after the session has ended too."""
+    doesn't publish it again. Cleared means it's over: it stays public, marked
+    as cleared. Works after the session has ended too."""
     report = await _get_report(report_id, current_user, db)
     now = utcnow()
     if data.withdrawn is not None:
@@ -230,6 +237,12 @@ async def set_storm_report_status(report_id: int, data: StormReportStatus, curre
         if data.published and report.withdrawn_at:
             raise HTTPException(400, "This report was withdrawn; bring it back first")
         report.published_at = (report.published_at or now) if data.published else None
+    if data.cleared is not None:
+        if data.cleared and report.withdrawn_at:
+            raise HTTPException(400, "This report was withdrawn; bring it back first")
+        report.cleared_at = (report.cleared_at or now) if data.cleared else None
+        report.cleared_by = ((data.cleared_by or "").strip().upper() or None) if data.cleared else None
+        report.cleared_note = ((data.cleared_note or "").strip() or None) if data.cleared else None
     if data.passed_to_nws is not None:
         report.nws_at = (report.nws_at or now) if data.passed_to_nws else None
     await db.commit()
@@ -249,12 +262,14 @@ async def export_storm_reports(session_id: int, current_user: User = Depends(get
     out = io.StringIO()
     writer = csv.writer(out)
     writer.writerow(["Seen At", "Report", "Urgent", "Description", "Place", "Exact Location", "Latitude", "Longitude", "Callsign", "Name",
-                     "Trained Spotter", "Notes", "Received At", "Passed To Weather Service At", "Published At", "Withdrawn At"])
+                     "Trained Spotter", "Notes", "Received At", "Passed To Weather Service At", "Published At", "Withdrawn At",
+                     "Cleared At", "Cleared By", "Cleared Note"])
     when = lambda d: d.isoformat() if d else ""  # noqa: E731
     for r in reversed(await session_storm_reports(session_id, db)):
         writer.writerow([_csv_safe(v) for v in (
             when(r.observed_at), describe(r), "Yes" if r.urgent else "", r.description, r.place, r.exact_location, r.lat, r.lon, r.callsign, r.name,
-            "Yes" if r.trained else "", r.notes, when(r.created_at), when(r.nws_at), when(r.published_at), when(r.withdrawn_at))])
+            "Yes" if r.trained else "", r.notes, when(r.created_at), when(r.nws_at), when(r.published_at), when(r.withdrawn_at),
+            when(r.cleared_at), r.cleared_by, r.cleared_note)])
     return Response(out.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="storm_reports_{session_id}.csv"'})
 
 
@@ -285,6 +300,8 @@ def _to_public(report: StormReport, net: Net) -> dict:
         "trained": report.trained,
         "urgent": report.urgent,
         "observed_at": report.observed_at.isoformat(),
+        "cleared_at": report.cleared_at.isoformat() if report.cleared_at else None,
+        "cleared_note": report.cleared_note,
         "corrected": bool(report.updated_at and report.published_at and report.updated_at > report.published_at),
     }
 

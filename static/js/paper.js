@@ -49,7 +49,7 @@ async function openPaperPrint(fromSession = false) {
 
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('nt_paper_roster')) || {}; } catch {}
-  const hasScript = !!(net.script && net.script.trim());
+  const hasScript = !!((net.script && net.script.trim()) || net.repeat_message);
   const number = (id, label, value, min, max) => `
     <div class="form-group" style="margin:0;flex:1;min-width:110px"><label for="${id}">${label}</label>
       <input class="form-control" type="number" id="${id}" value="${parseInt(value, 10)}" min="${min}" max="${max}" /></div>`;
@@ -105,11 +105,15 @@ function fillPaperDuty() {
 
 function paperScriptHtml(net, duty) {
   const vars = scriptVarsForSession({ ...duty, broadcast_label: net.broadcast_label });
-  const text = escapeHtml(net.script).replace(/\{\{\s*(\w+)\s*\}\}/g,
-    (match, key) => (key in vars ? escapeHtml(vars[key] || PAPER_BLANK) : match));
+  Object.keys(vars).forEach(key => { vars[key] = vars[key] || PAPER_BLANK; });
+  let html = scriptHtml(net.script || '', vars);
+  if (net.repeat_message) {
+    html += `\n<hr><strong>${tn(net.repeat_minutes, 'Read every {n} minute:', 'Read every {n} minutes:')}</strong>\n${scriptHtml(net.repeat_message, vars)}\n`
+      + `<span style="display:block;margin-top:4mm;line-height:2.2">${t('Read at')} ${'______ '.repeat(12)}</span>`;
+  }
   // Headings, rules and lists have their own spacing; the line breaks around
   // them would double it on paper.
-  return scriptBlockFormat(text)
+  return html
     .replace(/(<\/div>|<hr[^>]*>|<ul[^>]*>|<\/li>|<\/ul>)\n/g, '$1').replace(/\n(<div|<hr|<ul)/g, '$1');
 }
 

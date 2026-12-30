@@ -74,6 +74,9 @@
     .chip[aria-pressed="true"] { border-color: var(--lc-blue); box-shadow: inset 0 0 0 1px var(--lc-blue); font-weight: 700; }
     .report { border-left: 5px solid var(--kind); padding: 14px 18px; margin-bottom: 12px; overflow-wrap: anywhere; }
     .report.urgent { border-left-color: var(--lc-red); }
+    .report.cleared { border-left-color: var(--lc-green); }
+    .report.cleared .report-title, .report.cleared .report-text { color: var(--lc-muted); }
+    .badge-cleared { background: var(--lc-green); color: #000; }
     .report-title { font-size: 16px; font-weight: 700; }
     .report-text { font-size: 15px; line-height: 1.5; margin-top: 6px; }
     .refresh-bar.stale { color: var(--lc-red); font-weight: 700; }
@@ -141,11 +144,11 @@
 </footer>
 <script>document.getElementById('footer-year').textContent = new Date().getFullYear();</script>
 
-<script src="/static/js/state.js?v=25"></script>
+<script src="/static/js/state.js?v=26"></script>
 <script src="/static/js/utils.js?v=25"></script>
 <script src="/static/js/i18n.js?v=4"></script>
 <script src="/static/vendor/leaflet/leaflet.js?v=1"></script>
-<script src="/static/js/storm-map.js?v=1"></script>
+<script src="/static/js/storm-map.js?v=2"></script>
 <script>
   let data = null;          // last answer from /public/storm-reports
   let lastGood = null;      // when it came
@@ -207,7 +210,7 @@
   const seenBy = r => esc(r.callsign || (r.trained ? t('Trained spotter') : t('Radio operator')));
 
   function popup(r) {
-    return `<strong>${esc(stormTitle(r))}</strong><br>${esc(r.place)}<br>${fmt(r.observed_at)} · ${seenBy(r)}`;
+    return `<strong>${esc(stormTitle(r))}</strong><br>${esc(r.place)}<br>${fmt(r.observed_at)} · ${seenBy(r)}${r.cleared_at ? `<br>✓ ${t('Cleared')} ${fmt(r.cleared_at)}` : ''}`;
   }
 
   function render() {
@@ -221,7 +224,8 @@
     document.getElementById('chips').innerHTML = data.reports.length ? [['', t('All'), data.reports.length], ...Object.keys(STORM_KINDS).filter(k => counts[k]).map(k => [k, `${STORM_KINDS[k].icon} ${STORM_KINDS[k].label()}`, counts[k]])]
       .map(([k, label, n]) => `<button class="chip" aria-pressed="${k === shownKind}" onclick="showKind('${k}')">${esc(label)} (${n})</button>`).join('') : '';
 
-    const reports = data.reports.filter(r => !shownKind || r.kind === shownKind);
+    // What's still going on comes first.
+    const reports = data.reports.filter(r => !shownKind || r.kind === shownKind).sort((a, b) => !!a.cleared_at - !!b.cleared_at);
     const placed = reports.some(r => r.lat != null);
     document.getElementById('map-card').style.display = placed ? '' : 'none';
     if (placed) {
@@ -237,9 +241,10 @@
 
     document.getElementById('reports-container').innerHTML = reports.map(r => {
       const k = stormKind(r);
-      return `<div class="card report${r.urgent ? ' urgent' : ''}" style="--kind:${k.color}">
-        <div class="report-title">${k.icon} ${esc(stormTitle(r))}${r.urgent ? ` <span class="badge badge-active">${t('URGENT')}</span>` : ''}</div>
+      return `<div class="card report${r.cleared_at ? ' cleared' : r.urgent ? ' urgent' : ''}" style="--kind:${k.color}">
+        <div class="report-title">${k.icon} ${esc(stormTitle(r))}${r.cleared_at ? ` <span class="badge badge-cleared">✓ ${t('CLEARED')}</span>` : r.urgent ? ` <span class="badge badge-active">${t('URGENT')}</span>` : ''}</div>
         ${r.description ? `<div class="report-text">${esc(r.description)}</div>` : ''}
+        ${r.cleared_at ? `<div class="report-text" style="color:var(--lc-text)">✓ <strong>${t('Cleared')} ${ago(r.cleared_at)}</strong>${r.cleared_note ? `: ${esc(r.cleared_note)}` : ''}</div>` : ''}
         <div class="net-meta" style="margin-top:8px">
           <span>📍 <strong>${esc(r.place)}</strong>${r.exact_location ? ` · ${esc(r.exact_location)}` : ''}</span>
           <span>🕐 <strong>${ago(r.observed_at)}</strong> (${fmt(r.observed_at)})</span>

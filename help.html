@@ -7,7 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%230a0a1a'/%3E%3Cline x1='256' y1='256' x2='256' y2='120' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Cline x1='256' y1='256' x2='146' y2='336' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Cline x1='256' y1='256' x2='366' y2='336' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Ccircle cx='256' cy='120' r='34' fill='%230099ff'/%3E%3Ccircle cx='146' cy='336' r='34' fill='%230099ff'/%3E%3Ccircle cx='366' cy='336' r='34' fill='%230099ff'/%3E%3Ccircle cx='256' cy='256' r='52' fill='%23ff9900'/%3E%3Ccircle cx='256' cy='256' r='17' fill='%230a0a1a'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;600;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/app.css?v=41">
+  <link rel="stylesheet" href="/static/app.css?v=42">
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#0a0a1a" />
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png" />
@@ -166,6 +166,16 @@
         <div id="help-panel-changelog" style="display:none">
         <div class="card" style="margin-bottom:16px">
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="CHANGELOG">CHANGELOG</h3>
+
+          <div style="border-left:3px solid var(--lc-orange);padding-left:12px;margin-bottom:14px">
+            <div style="font-size:12px;font-weight:700;color:var(--lc-orange);margin-bottom:4px">2026-12-29 — Repeating Message (v2.66.0)</div>
+            <ul style="margin:0;padding-left:18px;font-size:12px;line-height:1.7">
+              <li>New <strong>🔁 Repeating Message</strong> on a net's Net Script tab, for something net control reads every so many minutes. The session counts down, lights up the message when it's time, and starts again when you press <strong>✓ I transmitted it</strong>.</li>
+              <li>Storm Watch nets have <strong>🎙 Net Control Shifts</strong>: plan who takes over and when, and hand off with one button, without turning on Activation Mode.</li>
+              <li>A storm report can be marked <strong>Cleared</strong> when it's over, with who said so and what they said. It stays on the public page, marked as cleared.</li>
+              <li>The call sign box in the check-in row lines up with the other boxes again. What the lookup finds is now on its own line below.</li>
+            </ul>
+          </div>
 
           <div style="border-left:3px solid var(--lc-orange);padding-left:12px;margin-bottom:14px">
             <div style="font-size:12px;font-weight:700;color:var(--lc-orange);margin-bottom:4px">2026-12-29 — Storm Watch Nets (v2.65.0)</div>
@@ -1865,6 +1875,13 @@ Thank you all for checking in. This net is now closed.</pre>
           <p style="margin:0">Leave the field blank to hide the panel entirely. Click the panel header any time to collapse or reopen it during a session.</p>
         </div>
 
+        <div class="card" style="margin-bottom:16px" id="help-sec-repeat">
+          <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="REPEATING MESSAGE">REPEATING MESSAGE</h3>
+          <p style="margin:0 0 8px">For something net control reads out again and again, such as the net's purpose or a call for reports. Write it under <strong>🔁 Repeating Message</strong> on the <strong>📜 Net Script</strong> tab and choose how often, from 1 to 240 minutes. It takes the same markup and variables as the script.</p>
+          <p style="margin:0 0 8px">A live session then shows a countdown under the clock. When it reaches zero the message lights up with <strong>📢 READ THIS MESSAGE NOW</strong>, and stays that way until you press <strong>✓ I transmitted it</strong>, which starts the countdown again. You can press it early too; <strong>Show</strong> opens the message at any time. The first countdown runs from the start of the net.</p>
+          <p style="margin:0">Everyone running the net sees the same countdown, and it also works in <strong>📱 Net Control</strong> view. It keeps going if your connection drops. The net log says how many times the message was read, and the printed script has it with spaces to write the times.</p>
+        </div>
+
         <div class="card" style="margin-bottom:16px" id="help-sec-sharing">
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="NET SHARING">NET SHARING</h3>
           <p style="margin:0 0 8px">Net owners can share a net with other registered operators. Open the net's <strong>Edit</strong> form and expand the <strong>🔗 Sharing</strong> section at the bottom.</p>
@@ -1921,7 +1938,9 @@ Thank you all for checking in. This net is now closed.</pre>
           <h3 style="margin:0 0 12px;font-size:14px;color:var(--lc-orange);letter-spacing:.08em" data-i18n="STORM WATCH NETS">STORM WATCH NETS</h3>
           <p style="margin:0 0 8px">Check <strong>Storm Watch</strong> on a net's Edit form, ham or GMRS. Every session of that net then has a <strong>⛈️ Storm Reports</strong> panel above Expected Stations.</p>
           <p style="margin:0 0 8px"><strong>Taking a report:</strong> enter who called it in, what it is, and the nearest town or crossroads. The rest is optional. Leave the time blank if they're seeing it now. Click the map to mark the spot. <strong>🌐</strong> marks what the public can see, and <strong>🔒</strong> what stays with net control, so keep names and home addresses out of the 🌐 boxes.</p>
-          <p style="margin:0 0 8px"><strong>Publishing:</strong> nothing is public until you press <strong>Publish</strong>, or <strong>Save and publish</strong>. The public page is <code>/storm-reports/&lt;org&gt;</code>; <strong>Public page ↗</strong> in the panel opens yours, and that's the link to share. If you edit a published report, the public page shows the correction. <strong>Withdraw</strong> takes it off the public page and keeps it in the log.</p>
+          <p style="margin:0 0 8px"><strong>Publishing:</strong> nothing is public until you press <strong>Publish</strong>, or <strong>Save and publish</strong>. The public page is <code>/storm-reports/&lt;org&gt;</code>; <strong>Public page ↗</strong> in the panel opens yours, and that's the link to share. If you edit a published report, the public page shows the correction. </p>
+          <p style="margin:0 0 8px"><strong>When it's over:</strong> press <strong>Mark cleared</strong> when someone calls in that the water is down or the road is open. You can add who said so and what they said. The report stays on the public page with a green <strong>Cleared</strong> mark, below the ones still going on. <strong>Withdraw</strong> is for a report that was wrong: it comes off the public page and stays in the log, marked as withdrawn.</p>
+          <p style="margin:0 0 8px"><strong>Net Control shifts:</strong> a live session has a <strong>🎙 Net Control Shifts</strong> tab. Whoever is on duty is signed on when the net starts. Add the planned shifts there, and press <strong>🔄 Hand Off Net Control</strong> when it's time: the next shift's call sign is filled in for you. The duty bar, the script and the repeating message change to the new operator, and <strong>🕐 History</strong> and the net log show who had it and when. If the net has reminders turned on, the next operator can get a notification before their shift.</p>
           <p style="margin:0 0 8px"><strong>The Weather Service:</strong> NetControl doesn't send reports to the National Weather Service. Pass them on the way your group normally does, then press <strong>Mark passed to Weather Service</strong> to note the time.</p>
           <p style="margin:0 0 8px"><strong>Settings</strong> on the net's Edit form: whether each report waits for you to publish it, whether the public sees call signs, whether they see the exact location, and how many hours reports stay up after the net ends (24 to start with). A change applies to reports that are already public too, except the first one.</p>
           <p style="margin:0">All reports, published or not, are in the session's <strong>ICS-205 / Net Log</strong>, and <strong>⬇ CSV</strong> in the panel downloads them.</p>
@@ -2044,7 +2063,7 @@ sudo -u postgres psql -d ham_net_tracker -c "CREATE EXTENSION pg_stat_statements
   </footer>
   <script>document.getElementById('app-footer-year').textContent = new Date().getFullYear();</script>
 </div>
-  <script src="/static/js/state.js?v=25"></script>
+  <script src="/static/js/state.js?v=26"></script>
   <script src="/static/js/utils.js?v=25"></script>
   <script src="/static/js/auth.js?v=42"></script>
   <script src="/static/js/theme.js?v=1"></script>

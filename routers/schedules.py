@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
-from models import Net, NetControlSignup, NetSchedule, NetSession, OrganizationMembership, User
+from models import Checkin, Net, NetControlSignup, NetSchedule, NetSession, OrganizationMembership, TacticalPosition, User
 from net_dates import schedule_day
 from routers import helpers
 from routers.deps import get_current_user
@@ -199,6 +199,26 @@ async def _duty_labels_for_session(net: Net, session: NetSession, db: AsyncSessi
         "next_broadcaster_callsign": next_bc.callsign if next_bc else None,
         "next_broadcaster_name": next_bc.name if next_bc else None,
     }
+
+
+async def staff_net_control(net: Net, session: NetSession, db: AsyncSession) -> None:
+    """Make the session's Net Control position and sign on whoever is on duty,
+    by the same schedule/whoever-started-it rules as a net without shifts. From
+    here on it's handed off like any other position (issue #21 follow-up)."""
+    duty = await _duty_labels_for_session(net, session, db)
+    position = TacticalPosition(
+        net_id=net.id, session_id=session.id, tactical_callsign="NET CONTROL", is_net_control=True,
+        assigned_callsign=duty["ncs_callsign"], assigned_name=duty["ncs_name"],
+    )
+    db.add(position)
+    await db.commit()
+    await db.refresh(position)
+    if duty["ncs_callsign"]:
+        db.add(Checkin(
+            session_id=session.id, callsign=duty["ncs_callsign"], name=duty["ncs_name"],
+            has_traffic=False, tactical_position_id=position.id,
+        ))
+        await db.commit()
 
 
 def _schedule_to_out(s: NetSchedule) -> ScheduleOut:

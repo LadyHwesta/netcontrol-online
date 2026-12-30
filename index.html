@@ -7,7 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%230a0a1a'/%3E%3Cline x1='256' y1='256' x2='256' y2='120' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Cline x1='256' y1='256' x2='146' y2='336' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Cline x1='256' y1='256' x2='366' y2='336' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Ccircle cx='256' cy='120' r='34' fill='%230099ff'/%3E%3Ccircle cx='146' cy='336' r='34' fill='%230099ff'/%3E%3Ccircle cx='366' cy='336' r='34' fill='%230099ff'/%3E%3Ccircle cx='256' cy='256' r='52' fill='%23ff9900'/%3E%3Ccircle cx='256' cy='256' r='17' fill='%230a0a1a'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;600;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/app.css?v=41">
+  <link rel="stylesheet" href="/static/app.css?v=42">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css?v=1">
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#0a0a1a" />
@@ -693,7 +693,7 @@
                  the top. -->
             <div class="script-editor-columns">
               <div class="script-editor-main">
-                <textarea class="form-control mono" id="net-script" rows="16" placeholder="Optional — paste your net control script here" oninput="renderScriptPreview()" data-i18n-placeholder="Optional — paste your net control script here"></textarea>
+                <textarea class="form-control mono" id="net-script" onfocus="scriptBox=this.id" rows="16" placeholder="Optional — paste your net control script here" oninput="renderScriptPreview()" data-i18n-placeholder="Optional — paste your net control script here"></textarea>
                 <div style="font-size:11px;color:var(--text-muted);margin-top:4px">
                   <span data-i18n="Markup:">Markup:</span> <code style="background:var(--surface);padding:1px 4px;border-radius:3px">**bold**</code>
                   <code style="background:var(--surface);padding:1px 4px;border-radius:3px">*italic*</code>
@@ -705,6 +705,18 @@
                 <div style="margin-top:14px">
                   <div style="font-size:12px;font-weight:700;color:var(--lc-orange);letter-spacing:.05em;margin-bottom:6px"><span data-i18n="PREVIEW">PREVIEW</span> <span class="text-muted" style="font-weight:400;font-size:11px" data-i18n="(sample names — the real script fills in live values)">(sample names — the real script fills in live values)</span></div>
                   <div id="net-script-preview" style="border:1px solid var(--lc-blue);border-radius:8px;padding:12px;min-height:80px;font-size:13px;line-height:1.5;white-space:pre-wrap"></div>
+                </div>
+
+                <div style="margin-top:22px;border-top:1px solid var(--lc-border);padding-top:14px">
+                  <label for="net-repeat-message" style="font-size:12px;font-weight:700;color:var(--lc-orange);letter-spacing:.05em" data-i18n="🔁 REPEATING MESSAGE">🔁 REPEATING MESSAGE</label>
+                  <p class="text-muted" style="font-size:12px;margin:4px 0 8px" data-i18n="A message net control reads out again and again during the net. A timer in the session says when it's time. Leave it empty to turn it off.">A message net control reads out again and again during the net. A timer in the session says when it's time. Leave it empty to turn it off.</p>
+                  <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:13px">
+                    <label for="net-repeat-minutes" style="margin:0;font-size:13px" data-i18n="Read it every (minutes)">Read it every (minutes)</label>
+                    <input class="form-control" type="number" id="net-repeat-minutes" min="1" max="240" value="10" style="width:80px" />
+                  </div>
+                  <textarea class="form-control mono" id="net-repeat-message" rows="4" maxlength="2000" onfocus="scriptBox=this.id" oninput="renderScriptPreview()" placeholder="This is {{net_control}} with the {{net_name}}. If you have a report, please call now." style="resize:vertical"></textarea>
+                  <div style="font-size:12px;font-weight:700;color:var(--lc-orange);letter-spacing:.05em;margin:10px 0 6px" data-i18n="PREVIEW">PREVIEW</div>
+                  <div id="net-repeat-preview" style="border:1px solid var(--lc-blue);border-radius:8px;padding:12px;font-size:13px;line-height:1.5;white-space:pre-wrap"></div>
                 </div>
               </div>
 
@@ -1080,6 +1092,18 @@
                 <span title="Session elapsed time" data-i18n-title="Session elapsed time" style="font-size:18px;letter-spacing:.04em;color:var(--lc-orange)">⏱ <span id="clk-elapsed">—</span></span>
               </div>
 
+              <!-- Repeating message and its timer (static/js/repeat.js) -->
+              <div id="repeat-panel" style="display:none">
+                <div class="repeat-bar">
+                  <strong id="repeat-alert" role="alert"></strong>
+                  <span id="repeat-countdown"></span>
+                  <span id="repeat-count" class="text-muted"></span>
+                  <button class="btn btn-ghost btn-sm" id="repeat-toggle" onclick="toggleRepeatText()"></button>
+                  <button class="btn btn-primary btn-sm" id="repeat-read" onclick="markRepeatRead()" data-i18n="✓ I transmitted it">✓ I transmitted it</button>
+                </div>
+                <div id="repeat-text"></div>
+              </div>
+
               <!-- Traffic banner (shown when any station has traffic) -->
               <div id="traffic-banner" style="display:none;background:var(--lc-red);color:#000;border-radius:8px;padding:8px 14px;margin-bottom:12px;font-size:13px;font-weight:700">
                 <span data-i18n="📢 TRAFFIC:">📢 TRAFFIC:</span> <span id="traffic-callsigns" style="display:inline-flex;flex-wrap:wrap;gap:8px;align-items:center;vertical-align:middle"></span>
@@ -1238,9 +1262,9 @@
                 <div class="form-group callsign-field" style="position:relative">
                   <label data-i18n="Callsign *">Callsign *</label>
                   <input class="form-control mono" id="ci-call" placeholder="W1AW or suffix" style="text-transform:uppercase" autocomplete="off" />
-                  <div class="lookup-info" id="ci-lookup-info"></div>
                   <div id="cs-dropdown" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--surface);border:1px solid var(--lc-orange);border-radius:0 0 8px 8px;z-index:200;max-height:220px;overflow-y:auto;box-shadow:0 4px 12px rgba(0,0,0,.5)"></div>
                 </div>
+                <div class="lookup-info" id="ci-lookup-info"></div>
                 <div class="form-group name-field">
                   <label><span data-i18n="Name">Name</span> <span id="ci-name-autofill-note" style="color:var(--success);font-size:10px;display:none" data-i18n="✓ auto-filled">✓ auto-filled</span></label>
                   <input class="form-control" id="ci-name" placeholder="Auto-filled from FCC lookup" data-i18n-placeholder="Auto-filled from FCC lookup" />
@@ -1790,7 +1814,7 @@
   <script>document.getElementById('app-footer-year').textContent = new Date().getFullYear();</script>
 </div><!-- /app -->
 
-  <script src="/static/js/state.js?v=25"></script>
+  <script src="/static/js/state.js?v=26"></script>
   <script src="/static/js/utils.js?v=25"></script>
   <script src="/static/js/offline-queue.js?v=3"></script>
   <script src="/static/js/auth.js?v=42"></script>
@@ -1799,12 +1823,13 @@
   <script src="/static/js/views.js?v=19"></script>
   <script src="/static/js/branding.js?v=25"></script>
   <script src="/static/js/report.js?v=21"></script>
-  <script src="/static/js/nets.js?v=40"></script>
-  <script src="/static/js/sessions.js?v=39"></script>
-  <script src="/static/js/checkins.js?v=49"></script>
-  <script src="/static/js/storm-map.js?v=1"></script>
-  <script src="/static/js/storm.js?v=1"></script>
-  <script src="/static/js/paper.js?v=5"></script>
+  <script src="/static/js/nets.js?v=41"></script>
+  <script src="/static/js/sessions.js?v=40"></script>
+  <script src="/static/js/checkins.js?v=50"></script>
+  <script src="/static/js/repeat.js?v=1"></script>
+  <script src="/static/js/storm-map.js?v=2"></script>
+  <script src="/static/js/storm.js?v=2"></script>
+  <script src="/static/js/paper.js?v=6"></script>
   <script src="/static/js/history.js?v=23"></script>
   <script src="/static/js/orgs.js?v=1"></script>
   <script src="/static/js/admin.js?v=54"></script>

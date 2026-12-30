@@ -277,6 +277,9 @@ class Net(Base):
     storm_show_callsign = Column(Boolean, default=False, server_default="false", nullable=False)    # else "Trained spotter" / "Radio operator"
     storm_exact_location = Column(Boolean, default=False, server_default="false", nullable=False)   # else the nearest town and a rounded map point
     storm_public_hours = Column(Integer, default=24, server_default="24", nullable=False)           # kept up this long after the session ends
+    # A message net control reads out every so often. The timer is on the session.
+    repeat_message = Column(Text, nullable=True)       # same markup and {{variables}} as script
+    repeat_minutes = Column(Integer, nullable=True)    # set whenever repeat_message is
     dmr_talkgroup = Column(String(20), nullable=True)  # Default DMR talk group for check-ins (ham only)
     script = Column(Text, nullable=True)  # Net control script, shown alongside the check-in screen
     has_broadcast = Column(Boolean, default=False, nullable=False)  # e.g. a Newsline segment carried during the net
@@ -381,6 +384,10 @@ class NetSession(Base):
     # restricted to those.
     ncs_override_callsign = Column(String(20), nullable=True)
     ncs_override_name = Column(String(100), nullable=True)
+    # The net's repeating message: when it was last read, and how many times. Kept
+    # here so every operator's timer agrees. Never read yet = counts from started_at.
+    repeat_sent_at = Column(UTCDateTime, nullable=True)
+    repeat_count = Column(Integer, default=0, server_default="0", nullable=False)
 
     net = relationship("Net", back_populates="sessions")
     operator = relationship("User", back_populates="sessions")
@@ -787,7 +794,10 @@ class StormReport(Base):
     observed_at = Column(UTCDateTime, nullable=False)          # when it was seen, not when it was called in
     nws_at = Column(UTCDateTime, nullable=True)                # when net control passed it to the Weather Service
     published_at = Column(UTCDateTime, nullable=True)
-    withdrawn_at = Column(UTCDateTime, nullable=True)
+    withdrawn_at = Column(UTCDateTime, nullable=True)          # taken back: wrong, or shouldn't be shown
+    cleared_at = Column(UTCDateTime, nullable=True)            # it was right, and it's over; stays public
+    cleared_by = Column(String(20), nullable=True)             # call sign of whoever said so
+    cleared_note = Column(String(300), nullable=True)          # public, like description
     client_ref = Column(String(40), nullable=True)             # from the browser, so one sent twice is saved once
     created_at = Column(UTCDateTime, default=utcnow, nullable=False)
     updated_at = Column(UTCDateTime, nullable=True)            # last correction to what it says

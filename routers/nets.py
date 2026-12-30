@@ -5,15 +5,16 @@ Net routes + Net share management endpoints.
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import net_repository
 from database import get_db
-from models import Net, NetShare, NetShareRole, OrganizationMembership, OrganizationMembershipRole, User
+from models import Net, NetSession, NetShare, NetShareRole, OrganizationMembership, OrganizationMembershipRole, TacticalPosition, User
 from routers.deps import get_current_user
 from routers.helpers import NET_EXTRA_ROLES, _get_editable_net, _get_net_for_user, _get_owned_net, _net_to_out, _org_role_set
+from routers.schedules import staff_net_control
 from routers.schemas import NetOut
 
 router = APIRouter()
@@ -47,6 +48,8 @@ class NetCreate(BaseModel):
     storm_public_hours: int = Field(24, ge=0, le=168)   # after the session ends
     dmr_talkgroup: Optional[str] = None   # ham only
     script: Optional[str] = None   # net control script, shown alongside the check-in screen
+    repeat_message: Optional[str] = Field(None, max_length=2000)   # read out every repeat_minutes during a net
+    repeat_minutes: Optional[int] = Field(None, ge=1, le=240)
     has_broadcast: bool = False    # e.g. a Newsline segment carried during the net
     broadcast_label: Optional[str] = None   # e.g. "Amateur Radio Newsline"
     reminder_enabled: bool = False   # email signed-up Net Control / Broadcaster before start
@@ -69,6 +72,12 @@ class NetCreate(BaseModel):
         if v is not None and not (1 <= v <= 1440):
             raise ValueError("reminder_minutes_before must be between 1 and 1440")
         return v
+
+    @model_validator(mode="after")
+    def repeat_goes_together(self):
+        self.repeat_message = (self.repeat_message or "").strip() or None
+        self.repeat_minutes = (self.repeat_minutes or 10) if self.repeat_message else None
+        return self
 
 
 class NetShareUpdate(BaseModel):
@@ -167,6 +176,8 @@ async def create_net(data: NetCreate, current_user: User = Depends(get_current_u
         storm_public_hours=data.storm_public_hours,
         dmr_talkgroup=data.dmr_talkgroup or None if net_type == "ham" else None,
         script=data.script,
+        repeat_message=data.repeat_message,
+        repeat_minutes=data.repeat_minutes,
         has_broadcast=data.has_broadcast,
         broadcast_label=(data.broadcast_label or None) if data.has_broadcast else None,
         reminder_enabled=data.reminder_enabled,
@@ -206,6 +217,7 @@ async def update_net(net_id: int, data: NetCreate, current_user: User = Depends(
     net.description = data.description
     net.net_type = net_type
     net.is_ares = data.is_ares
+    storm_turned_on = data.storm_watch and not net.storm_watch
     net.storm_watch = data.storm_watch
     net.storm_auto_publish = data.storm_auto_publish
     net.storm_show_callsign = data.storm_show_callsign
@@ -213,6 +225,8 @@ async def update_net(net_id: int, data: NetCreate, current_user: User = Depends(
     net.storm_public_hours = data.storm_public_hours
     net.dmr_talkgroup = data.dmr_talkgroup or None if net_type == "ham" else None
     net.script = data.script
+    net.repeat_message = data.repeat_message
+    net.repeat_minutes = data.repeat_minutes
     net.has_broadcast = data.has_broadcast
     net.broadcast_label = (data.broadcast_label or None) if data.has_broadcast else None
     net.reminder_enabled = data.reminder_enabled
@@ -229,6 +243,13 @@ async def update_net(net_id: int, data: NetCreate, current_user: User = Depends(
     net.website = data.website or None
     await db.commit()
     await db.refresh(net)
+    if storm_turned_on:   # a net that's on the air right now gets its Net Control shifts too
+        for session in (await db.execute(select(NetSession).filter(
+            NetSession.net_id == net.id, NetSession.ended_at.is_(None),
+            ~NetSession.tactical_positions.any(TacticalPosition.is_net_control == True),  # noqa: E712
+        ))).scalars().all():
+            await staff_net_control(net, session, db)
+        await db.refresh(net)
     await net_repository.push_net(net, db)
     return await _net_to_out(net, current_user, db)
 

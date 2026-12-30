@@ -835,6 +835,22 @@ MIGRATIONS = [
          ADD COLUMN IF NOT EXISTS storm_show_callsign BOOLEAN NOT NULL DEFAULT FALSE,
          ADD COLUMN IF NOT EXISTS storm_exact_location BOOLEAN NOT NULL DEFAULT FALSE,
          ADD COLUMN IF NOT EXISTS storm_public_hours INTEGER NOT NULL DEFAULT 24"""),
+    # IF EXISTS: a new install has no storm_reports yet, and init_db() makes it whole.
+    ("storm_reports: cleared columns",
+     """ALTER TABLE IF EXISTS storm_reports
+         ADD COLUMN IF NOT EXISTS cleared_at TIMESTAMPTZ,
+         ADD COLUMN IF NOT EXISTS cleared_by VARCHAR(20),
+         ADD COLUMN IF NOT EXISTS cleared_note VARCHAR(300)"""),
+
+    # The message net control repeats during a net.
+    ("nets: repeating message columns",
+     """ALTER TABLE nets
+         ADD COLUMN IF NOT EXISTS repeat_message TEXT,
+         ADD COLUMN IF NOT EXISTS repeat_minutes INTEGER"""),
+    ("net_sessions: repeating message columns",
+     """ALTER TABLE net_sessions
+         ADD COLUMN IF NOT EXISTS repeat_sent_at TIMESTAMPTZ,
+         ADD COLUMN IF NOT EXISTS repeat_count INTEGER NOT NULL DEFAULT 0"""),
 ]
 
 # ---------------------------------------------------------------------------

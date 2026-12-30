@@ -72,6 +72,7 @@ function showNetForm() {
   document.getElementById('net-dmr-tg').value = '';
   document.getElementById('net-desc').value = '';
   document.getElementById('net-script').value = '';
+  fillRepeatSettings({});
   document.getElementById('net-ares').checked = false;
   fillStormSettings({});
   document.getElementById('net-has-broadcast').checked = false;
@@ -152,6 +153,7 @@ function switchNetFormTab(tab) {
   // The Details tab was designed/laid out at a narrower width; give the script
   // editor (toolbar + big textarea + preview) more room to breathe.
   document.getElementById('net-form-card').style.maxWidth = tab === 'script' ? '960px' : '500px';
+  scriptBox = 'net-script';
   if (tab === 'script') renderScriptPreview();
 }
 
@@ -163,11 +165,15 @@ function toggleScriptVarsPanel() {
   icon.textContent = open ? '▼' : '▶';
 }
 
+// The toolbar and the variables work on whichever box was used last: the
+// script, or the repeating message.
+let scriptBox = 'net-script';
+
 // Replaces the current selection with `text` (or inserts at the cursor if
 // nothing's selected) — used for variable insertion, which should never wrap
 // existing text the way Bold/Italic do.
 function insertScriptText(text) {
-  const ta = document.getElementById('net-script');
+  const ta = document.getElementById(scriptBox);
   const start = ta.selectionStart, end = ta.selectionEnd;
   ta.value = ta.value.slice(0, start) + text + ta.value.slice(end);
   const pos = start + text.length;
@@ -179,7 +185,7 @@ function insertScriptText(text) {
 // Wraps the current selection in before/after (Bold/Italic) — with no
 // selection, just places the cursor between the two so typing continues inline.
 function wrapScriptSelection(before, after) {
-  const ta = document.getElementById('net-script');
+  const ta = document.getElementById(scriptBox);
   const start = ta.selectionStart, end = ta.selectionEnd;
   const selected = ta.value.slice(start, end);
   const insertion = before + selected + after;
@@ -192,7 +198,7 @@ function wrapScriptSelection(before, after) {
 
 // Inserts `prefix` at the start of the current line (heading levels, bullet list).
 function insertScriptLinePrefix(prefix) {
-  const ta = document.getElementById('net-script');
+  const ta = document.getElementById(scriptBox);
   const start = ta.selectionStart;
   const value = ta.value;
   const lineStart = value.lastIndexOf('\n', start - 1) + 1;
@@ -205,7 +211,7 @@ function insertScriptLinePrefix(prefix) {
 
 // Inserts a horizontal rule on its own line at the cursor.
 function insertScriptRule() {
-  const ta = document.getElementById('net-script');
+  const ta = document.getElementById(scriptBox);
   const start = ta.selectionStart;
   const value = ta.value;
   const needsNewlineBefore = start > 0 && value[start - 1] !== '\n';
@@ -246,16 +252,13 @@ function renderScriptPreview() {
   const previewEl = document.getElementById('net-script-preview');
   const ta = document.getElementById('net-script');
   if (!previewEl || !ta) return;
-  const text = ta.value;
-  if (!text.trim()) {
-    previewEl.innerHTML = '<p class="text-muted" style="font-size:12px;margin:0">Nothing to preview yet — start typing above.</p>';
-  } else {
-    const netName = document.getElementById('net-name').value.trim() || 'Your Net';
-    const vars = { net_name: netName, ...NET_SCRIPT_PREVIEW_VARS };
-    let escaped = escapeHtml(text);
-    escaped = escaped.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, key) => (key in vars ? escapeHtml(vars[key]) : match));
-    previewEl.innerHTML = scriptBlockFormat(escaped);
-  }
+  const vars = { net_name: document.getElementById('net-name').value.trim() || 'Your Net', ...NET_SCRIPT_PREVIEW_VARS };
+  const show = (el, text) => {
+    el.innerHTML = text.trim() ? scriptHtml(text, vars)
+      : `<p class="text-muted" style="font-size:12px;margin:0">${t('Nothing to preview yet — start typing above.')}</p>`;
+  };
+  show(previewEl, ta.value);
+  show(document.getElementById('net-repeat-preview'), document.getElementById('net-repeat-message').value);
   // Auto-grow the editor to fit its own content (issue #24 follow-up) —
   // resetting to auto first is what lets scrollHeight shrink back down when
   // text is deleted, not just grow.
@@ -284,6 +287,7 @@ async function editNet(id) {
   document.getElementById('net-dmr-tg').value = n.dmr_talkgroup || '';
   document.getElementById('net-desc').value = n.description || '';
   document.getElementById('net-script').value = n.script || '';
+  fillRepeatSettings(n);
   document.getElementById('net-ares').checked = !!n.is_ares;
   fillStormSettings(n);
   document.getElementById('net-has-broadcast').checked = !!n.has_broadcast;
@@ -360,9 +364,11 @@ async function saveNet() {
   const aprs_map_enabled = is_gmrs ? false : document.getElementById('net-aprs-map-enabled').checked;
   if (!name) return toast(t('Net name is required'), 'error');
   if (!document.getElementById('net-storm-public-hours').checkValidity()) return toast(t('Storm reports can stay public for 0 to 168 hours after the net'), 'error');
+  const repeat = readRepeatSettings();
+  if (repeat.repeat_message && !(repeat.repeat_minutes >= 1 && repeat.repeat_minutes <= 240)) return toast(t('A repeating message can be read every 1 to 240 minutes'), 'error');
   try {
     if (editNetId) {
-      await apiFetch(`/nets/${editNetId}`, { method: 'PUT', body: JSON.stringify({ name, frequency, dmr_talkgroup, description, script, net_type, is_ares, ...readStormSettings(), has_broadcast, broadcast_label, reminder_enabled, reminder_minutes_before, public_listed, activitypub_announce, activitypub_hashtags, aprs_map_enabled, band, mode, ctcss_tone, region, state, website }) });
+      await apiFetch(`/nets/${editNetId}`, { method: 'PUT', body: JSON.stringify({ name, frequency, dmr_talkgroup, description, script, ...repeat, net_type, is_ares, ...readStormSettings(), has_broadcast, broadcast_label, reminder_enabled, reminder_minutes_before, public_listed, activitypub_announce, activitypub_hashtags, aprs_map_enabled, band, mode, ctcss_tone, region, state, website }) });
       // Sharing also has its own "Save Sharing" button below, but folding it into
       // this main save too means checking a share box and clicking the obvious
       // "save the form" button actually persists it -- previously that button
@@ -375,7 +381,7 @@ async function saveNet() {
       await saveAprsConfigIfVisible(editNetId);
       toast(t('Net updated'));
     } else {
-      await apiFetch('/nets', { method: 'POST', body: JSON.stringify({ name, frequency, dmr_talkgroup, description, script, net_type, is_ares, ...readStormSettings(), has_broadcast, broadcast_label, reminder_enabled, reminder_minutes_before, public_listed, activitypub_announce, activitypub_hashtags, aprs_map_enabled, band, mode, ctcss_tone, region, state, website }) });
+      await apiFetch('/nets', { method: 'POST', body: JSON.stringify({ name, frequency, dmr_talkgroup, description, script, ...repeat, net_type, is_ares, ...readStormSettings(), has_broadcast, broadcast_label, reminder_enabled, reminder_minutes_before, public_listed, activitypub_announce, activitypub_hashtags, aprs_map_enabled, band, mode, ctcss_tone, region, state, website }) });
       toast(t('Net created'));
     }
     cancelNetForm();

@@ -840,8 +840,33 @@
     .checkin-new-row { display: flex; gap: 8px; margin-bottom: 16px; align-items: flex-end; flex-wrap: wrap; }
     .checkin-new-row .form-group { margin-bottom: 0; }
     .checkin-new-row .callsign-field { width: 140px; }
+    .checkin-new-row #ci-call { min-height: 33px; }   /* its own font makes it a hair shorter than the others */
     .checkin-new-row .name-field { flex: 1; min-width: 120px; }
     .checkin-new-row .sig-field { width: 90px; }
+    /* What the call sign lookup found: on its own line under the whole row, so it
+       can't push the call sign box out of line with the others. Where the row is
+       stacked it stays right under the call sign. */
+    .checkin-new-row .lookup-info { order: 1; flex-basis: 100%; margin-top: -4px; position: relative; }
+
+    /* ===== REPEATING MESSAGE ===== */
+    #repeat-panel { border: 1px solid var(--lc-blue); border-radius: 8px; padding: 6px 12px; margin-bottom: 12px; background: var(--surface); }
+    .repeat-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+    #repeat-alert:empty, #repeat-count:empty { display: none; }
+    .repeat-bar #repeat-count { font-size: 12px; }
+    .repeat-bar #repeat-toggle { margin-left: auto; }
+    #repeat-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; font-size: 13px; margin-top: 8px; max-height: 30vh; overflow-y: auto; }
+    #repeat-panel.due { border: 3px solid var(--lc-orange); background: linear-gradient(rgba(255,153,0,.22), rgba(255,153,0,.22)), var(--surface); animation: repeat-due 1.6s ease-in-out infinite; }
+    #repeat-panel.due #repeat-alert { font-size: 16px; }
+    #repeat-panel.due #repeat-text { font-size: 17px; }
+    #repeat-panel.due #repeat-read { margin-left: auto; font-size: 14px; padding: 8px 16px; }
+    @keyframes repeat-due { 50% { box-shadow: 0 0 0 5px rgba(255,153,0,.45); } }
+    @media (prefers-reduced-motion: reduce) { #repeat-panel.due { animation: none; } }
+    /* On a phone the top of the session may be scrolled away: when it's time,
+       the message comes to the bottom of the screen. */
+    @media (max-width: 768px) {
+      #repeat-panel.due { position: fixed; left: 0; right: 0; bottom: 0; z-index: 300; margin: 0; border-radius: 8px 8px 0 0; }
+      #repeat-panel.due #repeat-read { width: 100%; }
+    }
 
     /* ===== EXPECTED STATIONS ===== */
     #expected-list { max-height: 280px; overflow-y: auto; }
@@ -1036,6 +1061,7 @@
       .checkin-new-row .callsign-field,
       .checkin-new-row .name-field,
       .checkin-new-row .sig-field { width: 100%; }
+      .checkin-new-row .lookup-info { order: 0; flex-basis: auto; }
       .checkin-new-row > .btn {
         width: 100%; height: auto !important;
         margin-top: 4px; padding: 8px 14px;
@@ -1270,6 +1296,7 @@
       flex-direction: column;
       align-items: stretch;
     }
+    .net-control-mode .checkin-new-row .lookup-info { order: 0; flex-basis: auto; }
     .net-control-mode .callsign-field,
     .net-control-mode #ci-call {
       width: 100% !important;

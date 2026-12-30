@@ -227,3 +227,80 @@ class TestRecords:
         assert "Storm Reports (1)" in log and "Wind, Gust, 58 mph (measured)" in log and "123 Secret Lane" in log and "<script>alert" not in log
         csv = client.get(f"/sessions/{sid}/storm-reports/export", headers=owner).text
         assert "W6ABC" in csv and "'=1+1" in csv and ",-122.89014," in csv
+
+
+class TestCleared:
+    def test_stays_public_marked_cleared(self, client, owner):
+        r = add(client, owner, start(client, owner, make_net(client, owner)), publish=True)
+        assert public(client)["reports"][0]["cleared_at"] is None
+        out = status(client, owner, r, cleared=True, cleared_by=" w6abc ", cleared_note=" Road is open ").json()
+        assert out["cleared_at"] and (out["cleared_by"], out["cleared_note"]) == ("W6ABC", "Road is open")
+        shown = public(client)["reports"][0]
+        assert shown["cleared_at"] and shown["cleared_note"] == "Road is open"
+        assert "W6ABC" not in str(shown)
+
+    def test_undo_forgets_who_and_what(self, client, owner):
+        r = add(client, owner, start(client, owner, make_net(client, owner)))
+        status(client, owner, r, cleared=True, cleared_by="W6ABC", cleared_note="x")
+        out = status(client, owner, r, cleared=False).json()
+        assert (out["cleared_at"], out["cleared_by"], out["cleared_note"]) == (None, None, None)
+
+    def test_other_changes_leave_it_alone(self, client, owner):
+        r = add(client, owner, start(client, owner, make_net(client, owner)))
+        status(client, owner, r, cleared=True, cleared_note="Over")
+        assert status(client, owner, r, published=True).json()["cleared_note"] == "Over"
+
+    def test_not_a_withdrawn_one(self, client, owner):
+        r = add(client, owner, start(client, owner, make_net(client, owner)))
+        status(client, owner, r, withdrawn=True)
+        assert status(client, owner, r, cleared=True).status_code == 400
+
+    def test_in_the_log_and_the_csv(self, client, owner):
+        sid = start(client, owner, make_net(client, owner))
+        status(client, owner, add(client, owner, sid), cleared=True, cleared_by="W6ABC", cleared_note="<b>Open</b>")
+        page = client.get(f"/sessions/{sid}/ics205", headers=owner).text
+        assert "by W6ABC: &lt;b&gt;Open&lt;/b&gt;" in page and "<b>Open" not in page
+        assert "W6ABC,<b>Open</b>" in client.get(f"/sessions/{sid}/storm-reports/export", headers=owner).text
+
+
+class TestNetControlShifts:
+    def positions(self, client, owner, sid):
+        return client.get(f"/sessions/{sid}/tactical-positions", headers=owner)
+
+    def test_whoever_starts_is_signed_on_and_can_hand_off(self, client, owner):
+        sid = start(client, owner, make_net(client, owner))
+        nc, = self.positions(client, owner, sid).json()
+        assert nc["is_net_control"] and nc["current_callsign"] == "W1TEST"
+        shift = {"callsign": "w6abc", "name": "Pat", "scheduled_start": "2030-01-01T05:00:00Z"}
+        assert client.post(f"/sessions/{sid}/net-control-shifts", json=shift, headers=owner).status_code == 201
+        assert [s["callsign"] for s in client.get(f"/sessions/{sid}/net-control-shifts", headers=owner).json()] == ["W6ABC"]
+        assert client.post(f"/tactical-positions/{nc['id']}/sign-on", json={"callsign": "W6ABC", "name": "Pat"}, headers=owner).status_code == 201
+        assert self.positions(client, owner, sid).json()[0]["current_callsign"] == "W6ABC"
+        assert len(client.get(f"/tactical-positions/{nc['id']}/shifts", headers=owner).json()) == 2
+        assert "<td>NET CONTROL</td>" in client.get(f"/sessions/{sid}/ics205", headers=owner).text
+
+    def test_other_positions_still_need_an_activation(self, client, owner):
+        sid = start(client, owner, make_net(client, owner))
+        assert client.post(f"/sessions/{sid}/tactical-positions", json={"tactical_callsign": "SHELTER 1"}, headers=owner).status_code == 400
+
+    def test_not_on_other_nets(self, client, owner):
+        sid = start(client, owner, make_net(client, owner, storm_watch=False))
+        assert self.positions(client, owner, sid).status_code == 400
+        assert client.get(f"/sessions/{sid}/checkins", headers=owner).json() == []
+
+    def test_turned_on_while_on_the_air(self, client, owner):
+        net = make_net(client, owner, storm_watch=False)
+        sid = start(client, owner, net)
+        for _ in range(2):   # saving again doesn't make a second one
+            client.put(f"/nets/{net['id']}", json={"name": "Storm Net", "storm_watch": True}, headers=owner)
+            client.put(f"/nets/{net['id']}", json={"name": "Storm Net", "storm_watch": False}, headers=owner)
+        client.put(f"/nets/{net['id']}", json={"name": "Storm Net", "storm_watch": True}, headers=owner)
+        assert [p["current_callsign"] for p in self.positions(client, owner, sid).json()] == ["W1TEST"]
+
+    def test_not_for_a_net_logged_afterwards(self, client, owner):
+        sid = start(client, owner, make_net(client, owner), is_offline=True, occurred_at="2026-01-01T03:00:00Z")
+        assert self.positions(client, owner, sid).json() == []
+
+    def test_an_activation_has_one_net_control(self, client, owner):
+        sid = start(client, owner, make_net(client, owner, is_ares=True), is_activation=True)
+        assert len(self.positions(client, owner, sid).json()) == 1

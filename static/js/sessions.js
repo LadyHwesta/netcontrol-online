@@ -61,6 +61,7 @@ async function openNet(netId) {
 // the session or leaving the net entirely (issue #19).
 function backToSessions() {
   stopClock();
+  startRepeatTimer(null);
   stopDmrPolling();
   stopAprsMapPolling();
   openNet(currentNetId);
@@ -161,16 +162,18 @@ function scriptBlockFormat(escapedText) {
   return out.join('\n');
 }
 
+// Script text as HTML with its {{variables}} filled in. They go in after
+// escaping, and escaped too, so a call sign or name can't inject markup.
+function scriptHtml(text, vars) {
+  return scriptBlockFormat(escapeHtml(text).replace(/\{\{\s*(\w+)\s*\}\}/g, (match, key) => (key in vars ? escapeHtml(vars[key]) : match)));
+}
+
 function renderNetScript(session) {
+  renderRepeatText(session);
   const panel = document.getElementById('net-script-panel');
   if (!currentNetScript) { panel.style.display = 'none'; return; }
 
-  const vars = scriptVarsForSession(session);
-  let text = escapeHtml(currentNetScript);
-  // Substitute after escaping so {{...}} values (callsign/name) can't inject markup.
-  text = text.replace(/\{\{\s*(\w+)\s*\}\}/g, (match, key) => (key in vars ? escapeHtml(vars[key]) : match));
-
-  document.getElementById('net-script-text').innerHTML = scriptBlockFormat(text);
+  document.getElementById('net-script-text').innerHTML = scriptHtml(currentNetScript, scriptVarsForSession(session));
   document.getElementById('net-script-body').style.display = '';
   document.getElementById('net-script-toggle-icon').textContent = '▼';
   panel.style.display = '';
@@ -183,7 +186,7 @@ function renderNetScript(session) {
 // (issue #21 follow-up). Falls back to the session's own ncs fields until tactical
 // positions have loaded, and for non-activation/routine sessions, unchanged.
 function effectiveSession(s) {
-  if (!currentSessionIsActivation) return s;
+  if (!currentSessionHasShifts) return s;
   const ncPosition = tacticalPositions.find(p => p.is_net_control);
   if (!ncPosition) return s;
   // ncs_user_id (issue follow-up -- profile photo) is nulled out here too:
@@ -235,7 +238,7 @@ function switchSessionTab(tab) {
       }
     });
     document.getElementById('station-schedule-panel').style.display = '';
-    switchStationScheduleSubTab('tactical');
+    switchStationScheduleSubTab(currentSessionIsActivation ? 'tactical' : 'netcontrol');
     setDefaultMonthDay('tac-pos-scheduled-month', 'tac-pos-scheduled-day');
     setDefaultMonthDay('nc-shift-month', 'nc-shift-day');
     loadTacticalPositions();
@@ -499,7 +502,13 @@ async function loadSessionLive(sessionId) {
     // visibility rules (DMR config presence, is_ares, etc.), which are already
     // correctly applied by the code above/below this point.
     currentSessionIsActivation = !!s.is_activation;
-    document.getElementById('session-mode-tab-bar').style.display = (s.is_activation && !ended) ? '' : 'none';
+    currentSessionHasShifts = currentSessionIsActivation || (!offline && !!(nets.find(n => n.id === currentNetId) || {}).storm_watch);
+    document.getElementById('session-mode-tab-bar').style.display = (currentSessionHasShifts && !ended) ? '' : 'none';
+    // A Storm Watch net has the shifts, but no other positions to schedule.
+    const scheduleTab = document.getElementById('session-tab-schedule-btn');
+    scheduleTab.dataset.i18n = currentSessionIsActivation ? '🗓 Station Schedule' : '🎙 Net Control Shifts';
+    scheduleTab.textContent = t(scheduleTab.dataset.i18n);
+    document.getElementById('station-schedule-subtab-bar').style.display = currentSessionIsActivation ? '' : 'none';
     document.getElementById('station-schedule-panel').style.display = 'none';
     document.getElementById('session-tab-checkin-btn').classList.add('active');
     document.getElementById('session-tab-schedule-btn').classList.remove('active');
@@ -507,7 +516,8 @@ async function loadSessionLive(sessionId) {
     // Load tactical positions up front (not just when the Schedule tab/Tactical
     // Assignments panel is opened) so the duty bar/net script show the live Net
     // Control handoff state from the very first paint (issue #21 follow-up).
-    if (currentSessionIsActivation) await loadTacticalPositions(); else tacticalPositions = [];
+    tacticalPositions = [];
+    if (currentSessionHasShifts) await loadTacticalPositions();
     renderDutyBar(effectiveSession(s));
     renderNetScript(effectiveSession(s));
     // An offline entry (issue #20) has no live view to speak of — Expected
@@ -522,6 +532,7 @@ async function loadSessionLive(sessionId) {
     document.getElementById('expected-stations-wrapper').style.display = offline ? 'none' : '';
     if (offline) document.getElementById('net-script-panel').style.display = 'none';
     if (!ended) startClock(s.started_at); else stopClock();
+    startRepeatTimer(s);
     trafficMessages = [];
     renderTrafficMessages();
     await loadCheckins();
@@ -557,6 +568,7 @@ async function endSession() {
     await apiFetch(`/sessions/${sid}/end`, { method: 'PATCH', body: '{}' });
     toast(offline ? 'Log closed' : 'Session ended');
     stopClock();
+    startRepeatTimer(null);
     stopDmrPolling();
     stopAprsMapPolling();
     currentSessionId = null;

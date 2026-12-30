@@ -193,7 +193,7 @@ async def send_due_reminders(db, now_utc: datetime = None) -> int:
     the signed-up user has one enabled) -- both silently no-op if
     unconfigured/unset, so a deployment with neither still just no-ops
     without a special case. (2) any live (session-attached) NetControlShift
-    in an active activation whose window has opened, push-only, best-effort
+    in an active activation or Storm Watch net whose window has opened, push-only, best-effort
     matched to a registered user by callsign (issue follow-up -- see that
     section for why). `now_utc` is overridable for testing; defaults to the
     real current time."""
@@ -286,7 +286,7 @@ async def send_due_reminders(db, now_utc: datetime = None) -> int:
             NetControlShift.session_id.isnot(None),   # a live queue entry, not a template row
             NetControlShift.reminder_sent_at.is_(None),
             NetSession.ended_at.is_(None),
-            NetSession.is_activation == True,
+            or_(NetSession.is_activation == True, Net.storm_watch == True),
             Net.reminder_enabled == True,
             Net.reminder_minutes_before.isnot(None),
         )

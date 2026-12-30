@@ -101,7 +101,7 @@ function renderStormReports() {
   const waiting = stormReports.filter(r => !r.published_at && !r.withdrawn_at).length;
   stormEl('count').textContent = stormReports.length ? `(${stormReports.length}${waiting ? ` · ${tn(waiting, '{n} not public', '{n} not public')}` : ''})` : '';
   stormEl('export').style.display = stormReports.length ? '' : 'none';
-  updateStormMap('storm-map', stormReports.filter(r => !r.withdrawn_at), r => `<strong>${esc(stormTitle(r))}</strong><br>${esc(r.place)}<br>${esc(r.callsign)} · ${fmt(r.observed_at)}`, !stormMapFitted);
+  updateStormMap('storm-map', stormReports.filter(r => !r.withdrawn_at), r => `<strong>${esc(stormTitle(r))}</strong><br>${esc(r.place)}<br>${esc(r.callsign)} · ${fmt(r.observed_at)}${r.cleared_at ? `<br>✓ ${t('Cleared')} ${fmt(r.cleared_at)}` : ''}`, !stormMapFitted);
   stormMapFitted = true;
   if (!stormReports.length) {
     stormEl('list').innerHTML = `<p class="text-muted" style="margin:0;font-size:12px">${t('No storm reports yet.')}</p>`;
@@ -112,19 +112,21 @@ function renderStormReports() {
   stormEl('list').innerHTML = stormReports.map(r => {
     const k = stormKind(r);
     const state = r.withdrawn_at ? badge(t('WITHDRAWN'), 'var(--text-muted)') : r.published_at ? badge(t('PUBLIC'), 'var(--lc-green)') : badge(t('NOT PUBLIC'), 'var(--lc-orange)');
-    return `<div class="storm-report" data-id="${r.id}" style="border:1px solid var(--border);border-left:4px solid ${r.urgent ? 'var(--lc-red)' : k.color};border-radius:6px;padding:8px 10px;margin-bottom:8px;${r.withdrawn_at ? 'opacity:.6' : ''}">
+    return `<div class="storm-report" data-id="${r.id}" style="border:1px solid var(--border);border-left:4px solid ${r.cleared_at ? 'var(--lc-green)' : r.urgent ? 'var(--lc-red)' : k.color};border-radius:6px;padding:8px 10px;margin-bottom:8px;${r.withdrawn_at ? 'opacity:.6' : ''}">
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
         <strong style="font-size:13px">${k.icon} ${esc(stormTitle(r))}</strong>
-        ${r.urgent ? badge(t('URGENT'), 'var(--lc-red)', '#fff') : ''} ${state}
+        ${r.cleared_at ? badge(`✓ ${t('CLEARED')}`, 'var(--lc-green)') : r.urgent ? badge(t('URGENT'), 'var(--lc-red)', '#fff') : ''} ${state}
         ${r.nws_at ? badge(`✓ ${t('Weather Service')} ${fmt(r.nws_at)}`, 'var(--lc-blue)') : ''}
       </div>
       ${r.description ? `<div style="font-size:13px;margin-top:4px;overflow-wrap:anywhere">${esc(r.description)}</div>` : ''}
       <div style="font-size:12px;margin-top:4px;overflow-wrap:anywhere">📍 ${esc(r.place)}${r.lat != null ? ' 🗺️' : ''}${r.exact_location ? ` <span class="text-muted">· ${esc(r.exact_location)}</span>` : ''}</div>
       <div class="text-muted" style="font-size:12px;margin-top:2px;overflow-wrap:anywhere">${t('Seen')} ${fmt(r.observed_at)} · <span class="callsign" style="font-size:11px">${esc(r.callsign)}</span>${r.name ? ' ' + esc(r.name) : ''}${r.trained ? ` · ${t('trained spotter')}` : ''}${r.notes ? `<br>🔒 ${esc(r.notes)}` : ''}</div>
+      ${r.cleared_at ? `<div style="font-size:12px;margin-top:4px;overflow-wrap:anywhere">✓ ${t('Cleared')} ${fmt(r.cleared_at)}${r.cleared_by ? ` · <span class="callsign" style="font-size:11px">${esc(r.cleared_by)}</span>` : ''}${r.cleared_note ? `: ${esc(r.cleared_note)}` : ''}</div>` : ''}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
         ${r.withdrawn_at ? btn(`setStormStatus(${r.id}, {withdrawn: false})`, t('Bring back')) : `
           ${r.published_at ? btn(`setStormStatus(${r.id}, {published: false})`, t('Take off public page')) : btn(`setStormStatus(${r.id}, {published: true})`, t('Publish'), 'btn-primary')}
           ${r.nws_at ? btn(`setStormStatus(${r.id}, {passed_to_nws: false})`, t('Undo passed to Weather Service')) : btn(`setStormStatus(${r.id}, {passed_to_nws: true})`, t('Mark passed to Weather Service'))}
+          ${r.cleared_at ? btn(`setStormStatus(${r.id}, {cleared: false})`, t('Undo cleared')) : btn(`openStormCleared(${r.id})`, t('Mark cleared'))}
           ${btn(`editStormReport(${r.id})`, t('Edit'))}
           ${btn(`withdrawStormReport(${r.id})`, t('Withdraw'), 'btn-danger')}`}
       </div>
@@ -136,10 +138,31 @@ async function setStormStatus(id, change) {
   try {
     await apiFetch(`/storm-reports/${id}/status`, { method: 'PATCH', body: JSON.stringify(change) });
     await loadStormReports();
+    return true;
   } catch (e) { toast(e instanceof TypeError ? t('No connection: that change was not saved') : e.message, 'error'); }
 }
+// Cleared: the report was right, and it's over. Someone usually calls that in.
+function openStormCleared(id) {
+  const r = stormReports.find(x => x.id === id);
+  if (!r) return;
+  paperModal('storm-cleared-modal', `✓ ${t('Mark Cleared')}`, `
+    <p style="margin:0 0 12px;font-size:13px;line-height:1.5;overflow-wrap:anywhere"><strong>${esc(stormTitle(r))}</strong>, ${esc(r.place)}<br>${t('It stays in the log, and on the public page if it is there, marked as cleared.')}</p>
+    <div class="form-group"><label for="storm-cleared-by">${t('Who called it in (optional)')}</label>
+      <input class="form-control mono" id="storm-cleared-by" list="storm-callsigns" maxlength="20" style="text-transform:uppercase" autocomplete="off" /></div>
+    <div class="form-group mb-0"><label for="storm-cleared-note">${t('🌐 What they say now (public, optional)')}</label>
+      <input class="form-control" id="storm-cleared-note" maxlength="300" placeholder="${t('Water is off the road, both lanes open')}" autocomplete="off" /></div>`,
+    `<button class="btn btn-ghost" onclick="closePaperModal('storm-cleared-modal')">${t('Cancel')}</button>
+     <button class="btn btn-primary" onclick="saveStormCleared(${r.id}, this)">${t('Mark cleared')}</button>`);
+  document.getElementById('storm-cleared-by').focus();
+}
+async function saveStormCleared(id, btn) {
+  btn.disabled = true;
+  const value = f => document.getElementById('storm-cleared-' + f).value.trim() || null;
+  if (await setStormStatus(id, { cleared: true, cleared_by: value('by'), cleared_note: value('note') })) closePaperModal('storm-cleared-modal');
+  btn.disabled = false;
+}
 function withdrawStormReport(id) {
-  if (confirm(t('Withdraw this report? It comes off the public page, and stays in this net\'s log marked as withdrawn.'))) setStormStatus(id, { withdrawn: true });
+  if (confirm(t('Withdraw this report as a mistake? It comes off the public page, and stays in this net\'s log marked as withdrawn. If it was right and is over now, use Mark cleared instead.'))) setStormStatus(id, { withdrawn: true });
 }
 
 // Form

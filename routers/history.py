@@ -128,19 +128,20 @@ async def export_session_csv(session_id: int, current_user: User = Depends(get_c
     checkins = (await db.execute(select(Checkin).filter(Checkin.session_id == session_id).order_by(Checkin.checked_in_at))).scalars().all()
     net = (await db.execute(select(Net).filter(Net.id == session.net_id))).scalar_one_or_none()
     preferred_names = await _preferred_names_for_net(session.net_id, db)
-    tactical_callsigns = await _tactical_callsigns_for_session(session_id, db) if session.is_activation else {}
+    tactical_callsigns = await _tactical_callsigns_for_session(session_id, db)
+    has_tactical = session.is_activation or bool(tactical_callsigns)
 
     output = io.StringIO()
     writer = csv.writer(output)
     header = ["#", "Callsign", "Name", "Signal Report", "Comments", "Checked In At"]
-    if session.is_activation:
+    if has_tactical:
         header.insert(1, "Tactical Callsign")
         header.append("Signed Off At")
     writer.writerow(header)
     for i, c in enumerate(checkins, start=1):
         display_name = preferred_names.get(c.callsign, c.name)
         row = [i, c.callsign, display_name or "", c.signal_report or "", c.comments or "", c.checked_in_at.isoformat()]
-        if session.is_activation:
+        if has_tactical:
             row.insert(1, tactical_callsigns.get(c.tactical_position_id, "") or "")
             row.append(c.signed_off_at.isoformat() if c.signed_off_at else "")
         writer.writerow(row)
@@ -158,7 +159,8 @@ async def export_session_csv(session_id: int, current_user: User = Depends(get_c
 async def export_net_csv(net_id: int, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     net = await _get_net_for_user(net_id, current_user, db)
     preferred_names = await _preferred_names_for_net(net_id, db)
-    tactical_callsigns = await _tactical_callsigns_for_net(net_id, db) if net.is_ares else {}
+    tactical_callsigns = await _tactical_callsigns_for_net(net_id, db)
+    has_tactical = net.is_ares or bool(tactical_callsigns)
 
     rows = (await db.execute(
         select(Checkin, NetSession)
@@ -170,7 +172,7 @@ async def export_net_csv(net_id: int, current_user: User = Depends(get_current_u
     output = io.StringIO()
     writer = csv.writer(output)
     header = ["Session ID", "Session Started", "Callsign", "Name", "Signal Report", "Comments", "Checked In At"]
-    if net.is_ares:
+    if has_tactical:
         header.insert(3, "Tactical Callsign")
     writer.writerow(header)
     for checkin, session in rows:
@@ -184,7 +186,7 @@ async def export_net_csv(net_id: int, current_user: User = Depends(get_current_u
             checkin.comments or "",
             checkin.checked_in_at.isoformat(),
         ]
-        if net.is_ares:
+        if has_tactical:
             row.insert(3, tactical_callsigns.get(checkin.tactical_position_id, "") or "")
         writer.writerow(row)
 

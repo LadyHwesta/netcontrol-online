@@ -14,6 +14,7 @@ let currentNetOwnerId = null;
 let currentNetIsAres = false;
 let currentNetIsGmrs = false;
 let currentSessionId = null;
+let currentSessionHasShifts = false;   // Net Control hands off in shifts: an activation, or a Storm Watch net
 let currentSessionIsActivation = false;   // Activation Mode session (issue #21)
 let tacticalPositions = [];   // loaded from /sessions/{id}/tactical-positions when on that tab
 let currentSessionData = null;   // last-fetched session object; re-used to re-render the duty

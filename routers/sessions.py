@@ -3,22 +3,22 @@ Session routes + Session summary & ICS-205.
 """
 
 import html
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import activitypub_delivery
 import net_repository
 from database import get_db
-from models import ActivationSchedule, Checkin, Net, NetControlShift, NetSession, Organization, TacticalPosition, TrafficMessage, User
+from models import ActivationSchedule, Checkin, Net, NetControlShift, NetSession, Organization, TacticalPosition, TrafficMessage, User, utcnow
 from routers.deps import get_current_user
 from routers.helpers import _get_net_for_user, _get_session_for_user, _net_has_prior_checkin_history, _preferred_names_for_net, _tactical_callsigns_for_session
-from routers.schedules import _duty_labels_for_session
+from routers.schedules import _duty_labels_for_session, staff_net_control
 from routers.storm import describe, session_storm_reports
 
 router = APIRouter()
@@ -157,35 +157,12 @@ async def start_session(net_id: int, data: SessionCreate, background_tasks: Back
         await db.commit()
         await db.refresh(session)
 
-    # Auto-create the Net Control tactical position for an activation session, seeded
-    # from the same day's-schedule/whoever-started-it resolution routine sessions use,
-    # and sign them straight on if known — NCS is live the moment the net starts, and
-    # from here on hands off through the same sign-on/off flow as any other position
-    # (issue #21 follow-up: routine sessions' single day-level NCS wasn't enough for a
-    # multi-hour activation where net control itself rotates).
-    if session.is_activation:
-        duty = await _duty_labels_for_session(net, session, db)
-        nc_position = TacticalPosition(
-            net_id=net_id,
-            session_id=session.id,
-            tactical_callsign="NET CONTROL",
-            is_net_control=True,
-            assigned_callsign=duty["ncs_callsign"],
-            assigned_name=duty["ncs_name"],
-        )
-        db.add(nc_position)
-        await db.commit()
-        await db.refresh(nc_position)
-        if duty["ncs_callsign"]:
-            db.add(Checkin(
-                session_id=session.id,
-                callsign=duty["ncs_callsign"],
-                name=duty["ncs_name"],
-                has_traffic=False,
-                tactical_position_id=nc_position.id,
-            ))
-            await db.commit()
+    # A live Storm Watch net gets Net Control shifts too, without the rest of
+    # Activation Mode.
+    if session.is_activation or (net.storm_watch and not session.is_offline):
+        await staff_net_control(net, session, db)
 
+    if session.is_activation:
         # Populate from the chosen Activation Schedule, if any (issue follow-up)
         # -- COPY each of its tactical positions / NC rotation shifts into new
         # live rows for this session; the schedule itself is left untouched so
@@ -275,6 +252,42 @@ async def end_session(session_id: int, background_tasks: BackgroundTasks, curren
     return out
 
 
+class RepeatSent(BaseModel):
+    seconds_ago: int = Field(0, ge=0, le=86400)   # above 0 when it had to wait for a connection
+
+
+class RepeatOut(BaseModel):
+    """Seconds, not times of day, so a computer with a wrong clock still counts right."""
+    seconds_ago: int   # since it was last read, or since the net started
+    count: int
+
+
+def _repeat_out(session: NetSession) -> RepeatOut:
+    since = utcnow() - (session.repeat_sent_at or session.started_at)
+    return RepeatOut(seconds_ago=max(0, int(since.total_seconds())), count=session.repeat_count)
+
+
+@router.get("/sessions/{session_id}/repeat-message", response_model=RepeatOut)
+async def get_repeat_message(session_id: int, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    return _repeat_out(await _get_session_for_user(session_id, current_user, db))
+
+
+@router.post("/sessions/{session_id}/repeat-message", response_model=RepeatOut)
+async def repeat_message_sent(session_id: int, data: RepeatSent, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Net control read the net's repeating message: starts its timer again for everyone."""
+    session = await _get_session_for_user(session_id, current_user, db)
+    if session.ended_at is not None:
+        raise HTTPException(400, "Session has ended")
+    sent_at = max(utcnow() - timedelta(seconds=data.seconds_ago), session.started_at)
+    # Within a few seconds of the last one is the same reading, sent twice.
+    if session.repeat_sent_at is None or sent_at > session.repeat_sent_at + timedelta(seconds=5):
+        session.repeat_sent_at = sent_at
+        session.repeat_count += 1
+        await db.commit()
+        await db.refresh(session)
+    return _repeat_out(session)
+
+
 @router.patch("/sessions/{session_id}/rename", response_model=SessionOut)
 async def rename_session(session_id: int, data: SessionRename, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     session = await _get_session_for_user(session_id, current_user, db)
@@ -361,7 +374,8 @@ async def session_ics205(
     freq    = net.frequency if net and net.frequency else "—"
 
     preferred_names = await _preferred_names_for_net(session.net_id, db)
-    tactical_callsigns = await _tactical_callsigns_for_session(session_id, db) if session.is_activation else {}
+    tactical_callsigns = await _tactical_callsigns_for_session(session_id, db)
+    has_tactical = session.is_activation or bool(tactical_callsigns)
 
     checkin_rows = ""
     for i, c in enumerate(checkins, 1):
@@ -370,7 +384,7 @@ async def session_ics205(
         zone_cell = f"<td>{html.escape(c.evac_zone or '—')}</td>" if net and net.is_ares else ""
         tactical_cell = (
             f"<td>{html.escape(tactical_callsigns.get(c.tactical_position_id, '') or '—')}</td>"
-            if session.is_activation else ""
+            if has_tactical else ""
         )
         checkin_rows += (
             f"<tr><td>{i}</td><td>{c.checked_in_at.strftime('%H%MZ')}</td>"
@@ -389,7 +403,7 @@ async def session_ics205(
         )
 
     zone_th = "<th>Zone</th>" if net and net.is_ares else ""
-    tactical_th = "<th>Tactical</th>" if session.is_activation else ""
+    tactical_th = "<th>Tactical</th>" if has_tactical else ""
     traffic_section = ""
     if traffic_msgs:
         traffic_section = f"""
@@ -404,10 +418,11 @@ async def session_ics205(
         for i, r in enumerate(storm_reports, 1):
             where = r.place + (f" ({r.exact_location})" if r.exact_location else "")
             what = describe(r) + (f". {r.description}" if r.description else "")
-            marks = [m for m, on in (("URGENT", r.urgent), ("Withdrawn", r.withdrawn_at)) if on]
+            cleared = r.cleared_at and f"Cleared {r.cleared_at.strftime('%H%MZ')}" + (f" by {r.cleared_by}" if r.cleared_by else "") + (f": {r.cleared_note}" if r.cleared_note else "")
+            marks = [m for m, on in (("URGENT", r.urgent), ("Withdrawn", r.withdrawn_at), (cleared, r.cleared_at)) if on]
             storm_rows += (
                 f"<tr><td>{i}</td><td>{r.observed_at.strftime('%H%MZ')}</td><td>{html.escape(r.callsign)}</td>"
-                f"<td>{html.escape(what)}{' <strong>' + ', '.join(marks) + '</strong>' if marks else ''}</td><td>{html.escape(where)}</td>"
+                f"<td>{html.escape(what)}{' <strong>' + html.escape(', '.join(marks)) + '</strong>' if marks else ''}</td><td>{html.escape(where)}</td>"
                 f"<td>{r.nws_at.strftime('%H%MZ') if r.nws_at else '—'}</td><td>{html.escape(r.notes or '')}</td></tr>\n"
             )
         storm_section = f"""
@@ -415,6 +430,11 @@ async def session_ics205(
         <table><thead><tr><th>#</th><th>Seen (UTC)</th><th>From</th><th>Report</th><th>Location</th>
         <th>To Weather Service</th><th>Notes</th></tr></thead>
         <tbody>{storm_rows}</tbody></table>"""
+
+    repeat_field = ""
+    if session.repeat_count:
+        repeat_field = f"""<div class="field"><span class="label">Repeating Message Read</span>
+      <span class="value">{session.repeat_count} time{'s' if session.repeat_count != 1 else ''}, last at {session.repeat_sent_at.strftime('%H%MZ')}</span></div>"""
 
     net_name_esc = html.escape(net.name) if net else 'Net'
     op_callsign_esc = html.escape(op_callsign)
@@ -455,6 +475,7 @@ async def session_ics205(
       <span class="value">{ended}</span></div>
     <div class="field"><span class="label">Total Check-Ins</span>
       <span class="value">{len(checkins)}</span></div>
+    {repeat_field}
   </div>
 </div>
 

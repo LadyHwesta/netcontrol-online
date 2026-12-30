@@ -66,6 +66,8 @@ class NetOut(BaseModel):
     storm_public_hours: int = 24
     dmr_talkgroup: Optional[str] = None
     script: Optional[str] = None
+    repeat_message: Optional[str] = None
+    repeat_minutes: Optional[int] = None
     has_broadcast: bool = False
     broadcast_label: Optional[str] = None
     public_listed: bool = False

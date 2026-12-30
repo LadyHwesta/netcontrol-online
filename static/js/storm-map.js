@@ -57,12 +57,13 @@ function updateStormMap(containerId, reports, popupHtml, fit) {
   // Oldest first, so the newest end up on top.
   [...placed].reverse().forEach(r => {
     const k = stormKind(r);
+    const name = stormTitle(r) + (r.cleared_at ? ` (${t('cleared')})` : '');
     if (r.approximate) L.circle([r.lat, r.lon], { radius: 1600, color: k.color, weight: 1, fillOpacity: 0.15, interactive: false }).addTo(m.layer);
     L.marker([r.lat, r.lon], {
-      title: stormTitle(r), alt: stormTitle(r), zIndexOffset: r.urgent ? 1000 : 0,
+      title: name, alt: name, zIndexOffset: r.cleared_at ? -1000 : r.urgent ? 1000 : 0, opacity: r.cleared_at ? 0.6 : 1,
       icon: L.divIcon({
         className: '', iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -14],
-        html: `<div style="width:30px;height:30px;border-radius:50%;background:#111128;border:3px solid ${r.urgent ? '#ff3b3b' : k.color};display:flex;align-items:center;justify-content:center;font-size:15px;line-height:1;box-shadow:0 1px 4px rgba(0,0,0,.5)">${k.icon}</div>`,
+        html: `<div style="width:30px;height:30px;border-radius:50%;background:#111128;border:3px solid ${r.cleared_at ? '#22c55e' : r.urgent ? '#ff3b3b' : k.color};display:flex;align-items:center;justify-content:center;font-size:15px;line-height:1;box-shadow:0 1px 4px rgba(0,0,0,.5)">${k.icon}${r.cleared_at ? '<span style="position:absolute;right:-4px;bottom:-4px;width:15px;height:15px;border-radius:50%;background:#22c55e;color:#000;font-size:11px;font-weight:700;line-height:15px;text-align:center">✓</span>' : ''}</div>`,
       }),
     }).bindPopup(popupHtml(r)).addTo(m.layer);
   });

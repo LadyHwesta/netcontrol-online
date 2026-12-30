@@ -593,7 +593,7 @@ function renderCheckins(checkins) {
 
     const welcomeBadge = (c.is_first_checkin && _showWelcomeBadges()) ? ` <span title="${t('First check-in on this net')}" style="font-size:11px">👋</span>` : '';
     return `<div class="checkin-row${isRecentCheckin(c.id) ? ' checkin-recent' : ''}" title="${esc(details)}">
-      <span class="callsign">${esc(c.callsign)}${welcomeBadge}${posBadge}</span>
+      <span class="callsign">${esc(c.callsign)}${c.tactical_callsign ? ` <span title="${c.signed_off_at ? t('Was Net Control') : t('Net Control')}" style="font-size:12px${c.signed_off_at ? ';opacity:.35' : ''}">🎙</span>` : ''}${welcomeBadge}${posBadge}</span>
       <span class="checkin-name">${esc(c.name || '—')}</span>
       <button class="btn btn-sm ${c.has_traffic ? 'btn-danger' : 'btn-ghost'}"
         style="font-size:14px;padding:2px 8px" title="${c.has_traffic ? t('Traffic — click to clear') : t('Click to flag traffic')}"
@@ -812,7 +812,7 @@ function toggleExpectedTraffic(callsign, checked) {
 // off surface). Anything that changes a position (add/remove/sign-on/off)
 // calls this to refresh both in sync rather than re-deriving state twice.
 async function loadTacticalPositions() {
-  if (!currentSessionIsActivation) return;
+  if (!currentSessionHasShifts) return;
   try {
     tacticalPositions = await apiFetch(`/sessions/${currentSessionId}/tactical-positions`);
   } catch {
@@ -826,7 +826,7 @@ async function loadTacticalPositions() {
   renderStationSchedule();
   renderNetControlStatusCard();
   renderNetControlShifts();
-  renderExpectedList();
+  if (currentSessionIsActivation) renderExpectedList();
   // Net Control hands off through this same tactical position (issue #21 follow-up)
   // — refresh the duty bar/net script so a handoff shows up immediately everywhere
   // it's displayed, not just in this panel.
