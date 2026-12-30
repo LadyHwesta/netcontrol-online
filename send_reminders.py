@@ -31,6 +31,7 @@ Environment variables (read from .env)
 """
 
 import asyncio
+import html
 import json
 import os
 import smtplib
@@ -59,7 +60,7 @@ if not os.getenv("DATABASE_URL"):
 import settings_store  # noqa: E402
 from database import SessionLocal  # noqa: E402
 from net_dates import schedule_day, schedule_zone  # noqa: E402
-from models import Net, NetControlShift, NetControlSignup, NetSchedule, NetSession, PushSubscription, User  # noqa: E402
+from models import Net, NetControlShift, NetControlSignup, NetSchedule, NetSession, PushSubscription, StormShift, User  # noqa: E402
 
 SMTP_HOST     = os.getenv("SMTP_HOST", "")
 SMTP_PORT     = int(os.getenv("SMTP_PORT", "587"))
@@ -193,10 +194,11 @@ async def send_due_reminders(db, now_utc: datetime = None) -> int:
     the signed-up user has one enabled) -- both silently no-op if
     unconfigured/unset, so a deployment with neither still just no-ops
     without a special case. (2) any live (session-attached) NetControlShift
-    in an active activation or Storm Watch net whose window has opened, push-only, best-effort
+    in an active activation whose window has opened, push-only, best-effort
     matched to a registered user by callsign (issue follow-up -- see that
     section for why). `now_utc` is overridable for testing; defaults to the
-    real current time."""
+    real current time. (3) shifts someone has on a Storm Watch net's schedule,
+    whether or not the net is on the air yet, by email and push."""
     now_utc = now_utc or datetime.now(timezone.utc)
 
     schedules = (await db.execute(
@@ -286,7 +288,7 @@ async def send_due_reminders(db, now_utc: datetime = None) -> int:
             NetControlShift.session_id.isnot(None),   # a live queue entry, not a template row
             NetControlShift.reminder_sent_at.is_(None),
             NetSession.ended_at.is_(None),
-            or_(NetSession.is_activation == True, Net.storm_watch == True),
+            NetSession.is_activation == True,
             Net.reminder_enabled == True,
             Net.reminder_minutes_before.isnot(None),
         )
@@ -319,6 +321,36 @@ async def send_due_reminders(db, now_utc: datetime = None) -> int:
         shift.reminder_sent_at = now_utc
 
     if shift_rows:
+        await db.commit()
+
+    # ── Storm Watch net control shifts ──────────────────────────────────────
+    storm_rows = (await db.execute(
+        select(StormShift, Net).join(Net, StormShift.net_id == Net.id).filter(
+            Net.storm_watch == True, Net.reminder_enabled == True, Net.reminder_minutes_before.isnot(None),
+            StormShift.callsign.isnot(None), StormShift.signed_on_at.is_(None), StormShift.reminder_sent_at.is_(None),
+            StormShift.starts_at > now_utc,
+        )
+    )).all()
+    for shift, net in storm_rows:
+        if shift.starts_at - timedelta(minutes=net.reminder_minutes_before) > now_utc:
+            continue
+        shift.reminder_sent_at = now_utc
+        user = (await db.execute(select(User).filter(User.is_active == True, or_(
+            func.lower(User.callsign) == shift.callsign.lower(),
+            func.lower(User.gmrs_callsign) == shift.callsign.lower(),
+        )))).scalars().first()
+        if not user:   # someone net control wrote in, with no account
+            continue
+        minutes = round((shift.starts_at - now_utc).total_seconds() / 60)
+        when = f"in about {minutes} minute{'' if minutes == 1 else 's'} ({shift.starts_at.astimezone(timezone.utc).strftime('%H:%M')} UTC)"
+        if user.email:
+            frequency = f"Frequency: {net.frequency}\n" if net.frequency else ""
+            text = f"Hi {user.name or shift.callsign},\n\nYour Net Control shift on {net.name} starts {when}.\n{frequency}\n73 de NetControl Online"
+            send_email(user.email, f"[{net.name}] Your Net Control shift starts in about {minutes} min",
+                       f"<html><body style=\"font-family:sans-serif;white-space:pre-line\">{html.escape(text)}</body></html>", text)
+            sent += 1
+        sent += await send_web_push(db, user.id, title="Net Control shift starting soon", body=f"{net.name}: you're on {when}", url="/")
+    if storm_rows:
         await db.commit()
 
     return sent

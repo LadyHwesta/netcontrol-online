@@ -25,8 +25,8 @@ whether the row is live (session_id set) or a template member of a schedule
 (activation_schedule_id set) — see TacticalPosition's docstring in models.py
 for the exact split.
 
-Storm Watch nets (Net.storm_watch) have the Net Control position and its
-planned shifts in every live session, without the other positions.
+Storm Watch nets (Net.storm_watch) have the Net Control position in every live
+session, without the others. Their planned shifts are in routers/storm_shifts.py.
 
 Signing on creates a brand-new Checkin row every time rather than reusing
 add_checkin() — that endpoint blocks a second checkin for the same
@@ -48,6 +48,7 @@ from models import ActivationSchedule, Checkin, Net, NetControlShift, NetSession
 from routers.deps import get_current_user
 from routers.helpers import _get_editable_net, _get_net_for_user, _get_session_for_user
 from routers.schemas import CheckinOut
+from routers.storm_shifts import is_net_control_now, take_shift
 
 router = APIRouter()
 
@@ -179,9 +180,9 @@ async def _get_activation_session(session_id: int, user: User, db: AsyncSession)
     return session
 
 
-async def _get_shift_session(session_id: int, user: User, db: AsyncSession) -> NetSession:
-    """A session with Net Control shifts: an activation, or any on a Storm
-    Watch net. Other positions still need an activation."""
+async def _get_session_with_net_control(session_id: int, user: User, db: AsyncSession) -> NetSession:
+    """A session where Net Control is handed off: an activation, or any on a
+    Storm Watch net. Other positions still need an activation."""
     session = await _get_session_for_user(session_id, user, db)
     net = (await db.execute(select(Net).filter(Net.id == session.net_id))).scalar_one()
     return session if net.storm_watch else await _get_activation_session(session_id, user, db)
@@ -276,7 +277,7 @@ async def _position_to_out(position: TacticalPosition, db: AsyncSession) -> Tact
 
 @router.get("/sessions/{session_id}/tactical-positions", response_model=list[TacticalPositionOut])
 async def list_tactical_positions(session_id: int, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    session = await _get_shift_session(session_id, current_user, db)
+    session = await _get_session_with_net_control(session_id, current_user, db)
     positions = (
         (await db.execute(select(TacticalPosition).filter(TacticalPosition.session_id == session.id).order_by(TacticalPosition.is_net_control.desc(), TacticalPosition.created_at))).scalars().all()
     )
@@ -419,7 +420,9 @@ async def sign_on_tactical_position(position_id: int, data: TacticalSignOn, curr
     # arbitrary typed callsign to someone else, and not evict whoever's
     # already there -- this is what makes a Tactical Operator share
     # genuinely self-service rather than roster management.
-    if not await _user_has_full_net_access(position.net_id, current_user, db):
+    # On a Storm Watch net, whoever is net control may hand it to anyone.
+    handing_off = position.is_net_control and await is_net_control_now(position.net_id, current_user, db)
+    if not handing_off and not await _user_has_full_net_access(position.net_id, current_user, db):
         own_callsigns = {c.upper() for c in (current_user.callsign, current_user.gmrs_callsign) if c}
         if data.callsign.upper() not in own_callsigns:
             raise HTTPException(403, "You can only sign yourself on to a tactical position")
@@ -437,6 +440,8 @@ async def sign_on_tactical_position(position_id: int, data: TacticalSignOn, curr
         tactical_position_id=position.id,
     )
     db.add(checkin)
+    if position.is_net_control:   # only a Storm Watch net has any
+        await take_shift(position.net_id, checkin.callsign, checkin.name, db)
     await db.commit()
     await db.refresh(checkin)
     out = CheckinOut.model_validate(checkin)
@@ -475,7 +480,7 @@ async def _get_shift_for_user(shift_id: int, user: User, db: AsyncSession) -> Ne
 
 @router.get("/sessions/{session_id}/net-control-shifts", response_model=list[NetControlShiftOut])
 async def list_net_control_shifts(session_id: int, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    session = await _get_shift_session(session_id, current_user, db)
+    session = await _get_activation_session(session_id, current_user, db)
     shifts = (
         (await db.execute(select(NetControlShift).filter(NetControlShift.session_id == session.id).order_by(NetControlShift.scheduled_start))).scalars().all()
     )
@@ -484,7 +489,7 @@ async def list_net_control_shifts(session_id: int, current_user: User = Depends(
 
 @router.post("/sessions/{session_id}/net-control-shifts", response_model=NetControlShiftOut, status_code=201)
 async def create_net_control_shift(session_id: int, data: NetControlShiftCreate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
-    session = await _get_shift_session(session_id, current_user, db)
+    session = await _get_activation_session(session_id, current_user, db)
     shift = NetControlShift(
         net_id=session.net_id,
         session_id=session.id,

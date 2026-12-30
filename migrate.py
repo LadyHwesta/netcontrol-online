@@ -842,6 +842,9 @@ MIGRATIONS = [
          ADD COLUMN IF NOT EXISTS cleared_by VARCHAR(20),
          ADD COLUMN IF NOT EXISTS cleared_note VARCHAR(300)"""),
 
+    ("nets: storm_report_url column",
+     "ALTER TABLE nets ADD COLUMN IF NOT EXISTS storm_report_url VARCHAR(300)"),
+
     # The message net control repeats during a net.
     ("nets: repeating message columns",
      """ALTER TABLE nets

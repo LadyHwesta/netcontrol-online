@@ -23,6 +23,7 @@ function fillStormSettings(n) {
   document.getElementById('net-storm-show-callsign').value = n.storm_show_callsign ? '1' : '';
   document.getElementById('net-storm-exact-location').value = n.storm_exact_location ? '1' : '';
   document.getElementById('net-storm-public-hours').value = n.storm_public_hours ?? 24;
+  document.getElementById('net-storm-report-url').value = n.storm_report_url || '';
   onStormWatchToggle();
 }
 function readStormSettings() {
@@ -32,6 +33,7 @@ function readStormSettings() {
     storm_auto_publish: !!document.getElementById('net-storm-auto-publish').value,
     storm_show_callsign: !!document.getElementById('net-storm-show-callsign').value,
     storm_exact_location: !!document.getElementById('net-storm-exact-location').value,
+    storm_report_url: document.getElementById('net-storm-report-url').value.trim() || null,
     storm_public_hours: Number.isNaN(hours) ? 24 : hours,
   };
 }
@@ -117,6 +119,7 @@ function renderStormReports() {
         <strong style="font-size:13px">${k.icon} ${esc(stormTitle(r))}</strong>
         ${r.cleared_at ? badge(`✓ ${t('CLEARED')}`, 'var(--lc-green)') : r.urgent ? badge(t('URGENT'), 'var(--lc-red)', '#fff') : ''} ${state}
         ${r.nws_at ? badge(`✓ ${t('Weather Service')} ${fmt(r.nws_at)}`, 'var(--lc-blue)') : ''}
+        ${stormChangedSinceNws(r) ? badge(t('CHANGED SINCE: SEND AGAIN'), 'var(--lc-orange)') : ''}
       </div>
       ${r.description ? `<div style="font-size:13px;margin-top:4px;overflow-wrap:anywhere">${esc(r.description)}</div>` : ''}
       <div style="font-size:12px;margin-top:4px;overflow-wrap:anywhere">📍 ${esc(r.place)}${r.lat != null ? ' 🗺️' : ''}${r.exact_location ? ` <span class="text-muted">· ${esc(r.exact_location)}</span>` : ''}</div>
@@ -125,7 +128,8 @@ function renderStormReports() {
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
         ${r.withdrawn_at ? btn(`setStormStatus(${r.id}, {withdrawn: false})`, t('Bring back')) : `
           ${r.published_at ? btn(`setStormStatus(${r.id}, {published: false})`, t('Take off public page')) : btn(`setStormStatus(${r.id}, {published: true})`, t('Publish'), 'btn-primary')}
-          ${r.nws_at ? btn(`setStormStatus(${r.id}, {passed_to_nws: false})`, t('Undo passed to Weather Service')) : btn(`setStormStatus(${r.id}, {passed_to_nws: true})`, t('Mark passed to Weather Service'))}
+          ${btn(`openStormNws(${r.id})`, t('Copy for Weather Service'))}
+          ${r.nws_at && !stormChangedSinceNws(r) ? btn(`setStormStatus(${r.id}, {passed_to_nws: false})`, t('Undo passed to Weather Service')) : btn(`setStormStatus(${r.id}, {passed_to_nws: true})`, t('Mark passed to Weather Service'))}
           ${r.cleared_at ? btn(`setStormStatus(${r.id}, {cleared: false})`, t('Undo cleared')) : btn(`openStormCleared(${r.id})`, t('Mark cleared'))}
           ${btn(`editStormReport(${r.id})`, t('Edit'))}
           ${btn(`withdrawStormReport(${r.id})`, t('Withdraw'), 'btn-danger')}`}
@@ -141,6 +145,38 @@ async function setStormStatus(id, change) {
     return true;
   } catch (e) { toast(e instanceof TypeError ? t('No connection: that change was not saved') : e.message, 'error'); }
 }
+function stormChangedSinceNws(r) {
+  return !!r.nws_at && [r.updated_at, r.cleared_at].some(at => at && new Date(at) > new Date(r.nws_at));
+}
+
+// The report as text for the Weather Service's form. Nothing is sent from here.
+async function openStormNws(id) {
+  let out;
+  try { out = await apiFetch(`/storm-reports/${id}/weather-service?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')}`); }
+  catch (e) { return toast(e instanceof TypeError ? t('No connection. Try again in a moment.') : e.message, 'error'); }
+  paperModal('storm-nws-modal', t('Copy for Weather Service'), `
+    <p style="margin:0 0 10px;font-size:13px;line-height:1.5">${t('NetControl does not send this. Paste it into the form, or read it over the phone, then mark it as passed. You can change it here first.')}</p>
+    <textarea class="form-control" id="storm-nws-text" rows="12" style="font-size:13px;line-height:1.5" aria-label="${t('Report text')}">${esc(out.text)}</textarea>`,
+    `<button class="btn btn-ghost" onclick="closePaperModal('storm-nws-modal')">${t('Close')}</button>
+     <a class="btn btn-ghost" href="${esc(out.url)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">${t('Open the form ↗')}</a>
+     <button class="btn btn-primary" id="storm-nws-copy" onclick="copyStormNws()">${t('📋 Copy')}</button>
+     <button class="btn btn-primary" onclick="markStormNws(${id}, this)">${t('Mark passed')}</button>`, 600);
+  copyStormNws();
+}
+async function copyStormNws() {
+  const box = document.getElementById('storm-nws-text');
+  let copied = false;
+  try { await navigator.clipboard.writeText(box.value); copied = true; }
+  catch { box.focus(); box.select(); try { copied = document.execCommand('copy'); } catch {} }
+  document.getElementById('storm-nws-copy').textContent = copied ? t('✓ Copied') : t('📋 Copy');
+  if (!copied) toast(t('Your browser did not allow copying. The text is selected: copy it with the keyboard.'), 'error');
+}
+async function markStormNws(id, btn) {
+  btn.disabled = true;
+  if (await setStormStatus(id, { passed_to_nws: true })) closePaperModal('storm-nws-modal');
+  btn.disabled = false;
+}
+
 // Cleared: the report was right, and it's over. Someone usually calls that in.
 function openStormCleared(id) {
   const r = stormReports.find(x => x.id === id);

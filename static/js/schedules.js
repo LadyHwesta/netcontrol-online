@@ -58,7 +58,7 @@ function populateTimezoneList() {
 }
 
 async function loadScheduleView() {
-  await Promise.all([loadSchedules(), loadRegisteredUsers()]);
+  await Promise.all([loadSchedules(), loadRegisteredUsers(), loadStormShifts()]);
   await loadUpcoming();
 }
 

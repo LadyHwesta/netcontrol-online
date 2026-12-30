@@ -10,6 +10,7 @@ import csv
 import io
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
@@ -145,6 +146,10 @@ def _seen_at(value: Optional[datetime]) -> datetime:
     return min(value, now) if value else now
 
 
+def _changed_since_nws(report: StormReport) -> bool:
+    return bool(report.nws_at) and any(t and t > report.nws_at for t in (report.updated_at, report.cleared_at))
+
+
 async def _get_report(report_id: int, user: User, db: AsyncSession) -> StormReport:
     report = (await db.execute(select(StormReport).filter(StormReport.id == report_id))).scalar_one_or_none()
     if not report:
@@ -244,10 +249,54 @@ async def set_storm_report_status(report_id: int, data: StormReportStatus, curre
         report.cleared_by = ((data.cleared_by or "").strip().upper() or None) if data.cleared else None
         report.cleared_note = ((data.cleared_note or "").strip() or None) if data.cleared else None
     if data.passed_to_nws is not None:
-        report.nws_at = (report.nws_at or now) if data.passed_to_nws else None
+        # Passing on a correction, or that it's over, counts as passing it again.
+        report.nws_at = (now if not report.nws_at or _changed_since_nws(report) else report.nws_at) if data.passed_to_nws else None
     await db.commit()
     await db.refresh(report)
     return report
+
+
+# The form the Weather Service's own office pages link to.
+NWS_FORM = "https://public-partnerservices.nws.noaa.gov/ui/sasr/"
+
+
+class WeatherServiceText(BaseModel):
+    text: str
+    url: str
+
+
+@router.get("/storm-reports/{report_id}/weather-service", response_model=WeatherServiceText)
+async def weather_service_text(report_id: int, tz: str = "UTC", current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """The report written out to paste into the Weather Service's form or an
+    email. In English whatever language the page is in. Net control's own
+    notes stay out of it."""
+    report = await _get_report(report_id, current_user, db)
+    net = (await db.execute(select(Net).join(NetSession, NetSession.net_id == Net.id).filter(NetSession.id == report.session_id))).scalar_one()
+    try:
+        zone = ZoneInfo(tz)
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        zone = timezone.utc
+    when = lambda d: f"{d.astimezone(zone).strftime('%b %-d, %Y, %-I:%M %p %Z')} ({d.astimezone(timezone.utc).strftime('%H:%M')} UTC)"  # noqa: E731
+    if report.withdrawn_at:
+        title = "WITHDRAWN: PLEASE DISREGARD THIS REPORT"
+    elif report.cleared_at:
+        title = "CLEARED: this report is over"
+    elif _changed_since_nws(report):
+        title = "UPDATE to a report sent earlier"
+    else:
+        title = "NEW STORM REPORT"
+    lines = [title + (" (URGENT)" if report.urgent and not report.cleared_at and not report.withdrawn_at else ""), "", f"What: {describe(report)}"]
+    if report.description:
+        lines.append(f"Details: {report.description}")
+    lines += [f"Seen: {when(report.observed_at)}", f"Where: {report.place}"]
+    if report.exact_location:
+        lines.append(f"Exact location: {report.exact_location}")
+    if report.lat is not None:
+        lines.append(f"Map point: {report.lat:.4f}, {report.lon:.4f}")
+    if report.cleared_at:
+        lines.append(f"Cleared: {when(report.cleared_at)}" + (f". {report.cleared_note}" if report.cleared_note else ""))
+    lines.append(f"Reported by: {report.callsign} ({'trained spotter' if report.trained else 'radio operator'}), by radio to {net.name}" + (f" on {net.frequency}" if net.frequency else ""))
+    return WeatherServiceText(text="\n".join(lines), url=net.storm_report_url or NWS_FORM)
 
 
 def _csv_safe(value) -> str:

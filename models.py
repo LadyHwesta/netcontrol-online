@@ -277,6 +277,7 @@ class Net(Base):
     storm_show_callsign = Column(Boolean, default=False, server_default="false", nullable=False)    # else "Trained spotter" / "Radio operator"
     storm_exact_location = Column(Boolean, default=False, server_default="false", nullable=False)   # else the nearest town and a rounded map point
     storm_public_hours = Column(Integer, default=24, server_default="24", nullable=False)           # kept up this long after the session ends
+    storm_report_url = Column(String(300), nullable=True)   # where the group sends reports to the Weather Service; none = the national form
     # A message net control reads out every so often. The timer is on the session.
     repeat_message = Column(Text, nullable=True)       # same markup and {{variables}} as script
     repeat_minutes = Column(Integer, nullable=True)    # set whenever repeat_message is
@@ -333,6 +334,7 @@ class Net(Base):
 
     owner = relationship("User", back_populates="nets")
     org = relationship("Organization", back_populates="nets")
+    storm_shifts = relationship("StormShift", back_populates="net", cascade="all, delete-orphan")
     sessions = relationship("NetSession", back_populates="net", cascade="all, delete-orphan")
     schedules = relationship("NetSchedule", back_populates="net", cascade="all, delete-orphan")
     evac_zones = relationship("EvacZone", back_populates="net", cascade="all, delete-orphan")
@@ -808,6 +810,25 @@ class StormReport(Base):
 
     def __repr__(self):
         return f"<StormReport {self.kind} from={self.callsign}>"
+
+
+class StormShift(Base):
+    """A time a Storm Watch net needs a net control operator, open until
+    someone takes it (routers/storm_shifts.py). Not NetControlShift: that one
+    belongs to an activation session or a saved schedule."""
+    __tablename__ = "storm_shifts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    net_id = Column(Integer, ForeignKey("nets.id", ondelete="CASCADE"), nullable=False, index=True)
+    starts_at = Column(UTCDateTime, nullable=False)
+    ends_at = Column(UTCDateTime, nullable=False)
+    callsign = Column(String(20), nullable=True)               # none = open
+    name = Column(String(100), nullable=True)
+    signed_on_at = Column(UTCDateTime, nullable=True)          # when they took over as net control
+    reminder_sent_at = Column(UTCDateTime, nullable=True)
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False)
+
+    net = relationship("Net", back_populates="storm_shifts")
 
 
 class StationRemark(Base):

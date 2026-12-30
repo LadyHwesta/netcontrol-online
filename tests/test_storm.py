@@ -271,9 +271,6 @@ class TestNetControlShifts:
         sid = start(client, owner, make_net(client, owner))
         nc, = self.positions(client, owner, sid).json()
         assert nc["is_net_control"] and nc["current_callsign"] == "W1TEST"
-        shift = {"callsign": "w6abc", "name": "Pat", "scheduled_start": "2030-01-01T05:00:00Z"}
-        assert client.post(f"/sessions/{sid}/net-control-shifts", json=shift, headers=owner).status_code == 201
-        assert [s["callsign"] for s in client.get(f"/sessions/{sid}/net-control-shifts", headers=owner).json()] == ["W6ABC"]
         assert client.post(f"/tactical-positions/{nc['id']}/sign-on", json={"callsign": "W6ABC", "name": "Pat"}, headers=owner).status_code == 201
         assert self.positions(client, owner, sid).json()[0]["current_callsign"] == "W6ABC"
         assert len(client.get(f"/tactical-positions/{nc['id']}/shifts", headers=owner).json()) == 2
@@ -304,3 +301,39 @@ class TestNetControlShifts:
     def test_an_activation_has_one_net_control(self, client, owner):
         sid = start(client, owner, make_net(client, owner, is_ares=True), is_activation=True)
         assert len(self.positions(client, owner, sid).json()) == 1
+
+
+class TestWeatherServiceText:
+    def text(self, client, headers, report, tz="America/Los_Angeles"):
+        r = client.get(f"/storm-reports/{report['id']}/weather-service", params={"tz": tz}, headers=headers)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def test_everything_but_the_notes(self, client, owner):
+        r = add(client, owner, start(client, owner, make_net(client, owner)), notes="SECRET NOTE", exact_location="123 Example Rd",
+                observed_at="2026-01-02T03:04:00Z", lat=38.5, lon=-122.9)
+        out = self.text(client, owner, r)
+        assert out["text"].startswith("NEW STORM REPORT") and "SECRET" not in out["text"]
+        assert "Jan 1, 2026, 7:04 PM PST (03:04 UTC)" in out["text"]
+        assert "123 Example Rd" in out["text"] and "38.5000, -122.9000" in out["text"]
+        assert out["url"].startswith("https://public-partnerservices.nws.noaa.gov/")
+
+    def test_says_when_its_an_update_or_over(self, client, owner):
+        r = add(client, owner, start(client, owner, make_net(client, owner)))
+        first = status(client, owner, r, passed_to_nws=True).json()["nws_at"]
+        assert status(client, owner, r, passed_to_nws=True).json()["nws_at"] == first
+        client.put(f"/storm-reports/{r['id']}", json={**REPORT, "description": "Worse now"}, headers=owner)
+        assert self.text(client, owner, r)["text"].startswith("UPDATE")
+        assert status(client, owner, r, passed_to_nws=True).json()["nws_at"] > first
+        status(client, owner, r, cleared=True, cleared_note="Road open")
+        assert "Road open" in self.text(client, owner, r)["text"] and self.text(client, owner, r)["text"].startswith("CLEARED")
+
+    def test_the_groups_own_address(self, client, owner):
+        net = make_net(client, owner, storm_report_url=" https://example.org/report ")
+        assert self.text(client, owner, add(client, owner, start(client, owner, net)))["url"] == "https://example.org/report"
+        assert client.post("/nets", json={"name": "x", "storm_report_url": "javascript:alert(1)"}, headers=owner).status_code == 422
+
+    def test_unknown_time_zone_and_strangers(self, client, owner):
+        r = add(client, owner, start(client, owner, make_net(client, owner)))
+        assert "UTC" in self.text(client, owner, r, tz="../nonsense")["text"]
+        assert client.get(f"/storm-reports/{r['id']}/weather-service").status_code == 401

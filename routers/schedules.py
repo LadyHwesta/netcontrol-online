@@ -22,6 +22,7 @@ from net_dates import schedule_day
 from routers import helpers
 from routers.deps import get_current_user
 from routers.helpers import _get_editable_net, _get_net_for_role, _get_net_for_user
+from routers.storm_shifts import scheduled_now, take_shift
 
 router = APIRouter()
 
@@ -206,6 +207,12 @@ async def staff_net_control(net: Net, session: NetSession, db: AsyncSession) -> 
     by the same schedule/whoever-started-it rules as a net without shifts. From
     here on it's handed off like any other position (issue #21 follow-up)."""
     duty = await _duty_labels_for_session(net, session, db)
+    if net.storm_watch:
+        shift = None if session.ncs_override_callsign else await scheduled_now(net.id, db)
+        if shift:
+            duty.update(ncs_callsign=shift.callsign, ncs_name=shift.name)
+        if duty["ncs_callsign"]:
+            await take_shift(net.id, duty["ncs_callsign"], duty["ncs_name"], db)
     position = TacticalPosition(
         net_id=net.id, session_id=session.id, tactical_callsign="NET CONTROL", is_net_control=True,
         assigned_callsign=duty["ncs_callsign"], assigned_name=duty["ncs_name"],

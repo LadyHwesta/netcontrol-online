@@ -509,6 +509,7 @@ async function loadSessionLive(sessionId) {
     scheduleTab.dataset.i18n = currentSessionIsActivation ? '🗓 Station Schedule' : '🎙 Net Control Shifts';
     scheduleTab.textContent = t(scheduleTab.dataset.i18n);
     document.getElementById('station-schedule-subtab-bar').style.display = currentSessionIsActivation ? '' : 'none';
+    document.getElementById('nc-shift-queue').style.display = currentSessionIsActivation ? '' : 'none';
     document.getElementById('station-schedule-panel').style.display = 'none';
     document.getElementById('session-tab-checkin-btn').classList.add('active');
     document.getElementById('session-tab-schedule-btn').classList.remove('active');

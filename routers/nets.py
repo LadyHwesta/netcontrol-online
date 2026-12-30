@@ -46,6 +46,7 @@ class NetCreate(BaseModel):
     storm_show_callsign: bool = False
     storm_exact_location: bool = False
     storm_public_hours: int = Field(24, ge=0, le=168)   # after the session ends
+    storm_report_url: Optional[str] = Field(None, max_length=300)
     dmr_talkgroup: Optional[str] = None   # ham only
     script: Optional[str] = None   # net control script, shown alongside the check-in screen
     repeat_message: Optional[str] = Field(None, max_length=2000)   # read out every repeat_minutes during a net
@@ -71,6 +72,14 @@ class NetCreate(BaseModel):
     def valid_reminder_lead(cls, v):
         if v is not None and not (1 <= v <= 1440):
             raise ValueError("reminder_minutes_before must be between 1 and 1440")
+        return v
+
+    @field_validator("storm_report_url")
+    @classmethod
+    def web_address(cls, v):
+        v = (v or "").strip() or None
+        if v and not v.lower().startswith(("https://", "http://")):   # it becomes a link
+            raise ValueError("The Weather Service address has to start with https://")
         return v
 
     @model_validator(mode="after")
@@ -174,6 +183,7 @@ async def create_net(data: NetCreate, current_user: User = Depends(get_current_u
         storm_show_callsign=data.storm_show_callsign,
         storm_exact_location=data.storm_exact_location,
         storm_public_hours=data.storm_public_hours,
+        storm_report_url=data.storm_report_url,
         dmr_talkgroup=data.dmr_talkgroup or None if net_type == "ham" else None,
         script=data.script,
         repeat_message=data.repeat_message,
@@ -223,6 +233,7 @@ async def update_net(net_id: int, data: NetCreate, current_user: User = Depends(
     net.storm_show_callsign = data.storm_show_callsign
     net.storm_exact_location = data.storm_exact_location
     net.storm_public_hours = data.storm_public_hours
+    net.storm_report_url = data.storm_report_url
     net.dmr_talkgroup = data.dmr_talkgroup or None if net_type == "ham" else None
     net.script = data.script
     net.repeat_message = data.repeat_message

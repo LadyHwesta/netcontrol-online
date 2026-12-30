@@ -64,6 +64,7 @@ class NetOut(BaseModel):
     storm_show_callsign: bool = False
     storm_exact_location: bool = False
     storm_public_hours: int = 24
+    storm_report_url: Optional[str] = None
     dmr_talkgroup: Optional[str] = None
     script: Optional[str] = None
     repeat_message: Optional[str] = None

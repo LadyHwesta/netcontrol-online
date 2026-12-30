@@ -813,15 +813,15 @@ function toggleExpectedTraffic(callsign, checked) {
 // calls this to refresh both in sync rather than re-deriving state twice.
 async function loadTacticalPositions() {
   if (!currentSessionHasShifts) return;
+  await loadStormShifts();
   try {
     tacticalPositions = await apiFetch(`/sessions/${currentSessionId}/tactical-positions`);
   } catch {
     tacticalPositions = [];
   }
-  try {
-    netControlShifts = await apiFetch(`/sessions/${currentSessionId}/net-control-shifts`);
-  } catch {
-    netControlShifts = [];
+  netControlShifts = [];
+  if (currentSessionIsActivation) {
+    try { netControlShifts = await apiFetch(`/sessions/${currentSessionId}/net-control-shifts`); } catch {}
   }
   renderStationSchedule();
   renderNetControlStatusCard();
@@ -1064,6 +1064,10 @@ function toggleSignOnForm(positionId, scope = 'assign') {
     defaultCallsign = sourceShift.callsign;
     defaultName = sourceShift.name || '';
   }
+  // On a Storm Watch net's own schedule the server marks the shift as taken.
+  const stormShift = position && position.is_net_control ? nextStormShift() : null;
+  if (stormShift) { sourceShift = null; defaultCallsign = stormShift.callsign; defaultName = stormShift.name || ''; }
+  else if (position && position.is_net_control && !currentSessionIsActivation) defaultCallsign = defaultName = '';
   container.style.display = '';
   container.dataset.sourceShiftId = sourceShift ? sourceShift.id : '';
   container.innerHTML = `
@@ -1073,7 +1077,7 @@ function toggleSignOnForm(positionId, scope = 'assign') {
       <button class="btn btn-primary btn-sm" onclick="signOnPosition(${positionId}, '${scope}')">${t('Confirm')}</button>
       <button class="btn btn-ghost btn-sm" onclick="toggleSignOnForm(${positionId}, '${scope}')">${t('Cancel')}</button>
     </div>
-    ${sourceShift ? `<div class="text-muted" style="font-size:10px;margin-top:4px">${t('Auto-filled from the next scheduled shift')} (${fmt(sourceShift.scheduled_start)}) — ${t('edit if plans changed.')}</div>` : ''}`;
+    ${sourceShift ? `<div class="text-muted" style="font-size:10px;margin-top:4px">${t('Auto-filled from the next scheduled shift')} (${fmt(sourceShift.scheduled_start)}) — ${t('edit if plans changed.')}</div>` : ''}${stormShift ? `<div class="text-muted" style="font-size:10px;margin-top:4px">${t('Auto-filled from the next scheduled shift')} (${esc(stormShiftTime(stormShift))}) — ${t('edit if plans changed.')}</div>` : ''}`;
   document.getElementById(`tac-signon-callsign-${scope}-${positionId}`).focus();
 }
 
