@@ -857,6 +857,18 @@ MIGRATIONS = [
      """ALTER TABLE net_sessions
          ADD COLUMN IF NOT EXISTS repeat_sent_at TIMESTAMPTZ,
          ADD COLUMN IF NOT EXISTS repeat_count INTEGER NOT NULL DEFAULT 0"""),
+    ("nets: how early a shift change shows",
+     "ALTER TABLE nets ADD COLUMN IF NOT EXISTS handoff_minutes INTEGER NOT NULL DEFAULT 10"),
+    # Whoever has already run a net isn't offered the tour. Only when the column
+    # is new: after that, an empty value means they haven't been asked.
+    ("users: field tips",
+     """DO $$ BEGIN
+         IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                        WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'tips') THEN
+             ALTER TABLE users ADD COLUMN tips BOOLEAN;
+             UPDATE users SET tips = FALSE WHERE id IN (SELECT operator_id FROM net_sessions);
+         END IF;
+     END $$"""),
 ]
 
 # ---------------------------------------------------------------------------

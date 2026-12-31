@@ -7,7 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%230a0a1a'/%3E%3Cline x1='256' y1='256' x2='256' y2='120' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Cline x1='256' y1='256' x2='146' y2='336' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Cline x1='256' y1='256' x2='366' y2='336' stroke='%230099ff' stroke-width='16' stroke-linecap='round'/%3E%3Ccircle cx='256' cy='120' r='34' fill='%230099ff'/%3E%3Ccircle cx='146' cy='336' r='34' fill='%230099ff'/%3E%3Ccircle cx='366' cy='336' r='34' fill='%230099ff'/%3E%3Ccircle cx='256' cy='256' r='52' fill='%23ff9900'/%3E%3Ccircle cx='256' cy='256' r='17' fill='%230a0a1a'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;600;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/app.css?v=42">
+  <link rel="stylesheet" href="/static/app.css?v=43">
   <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css?v=1">
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#0a0a1a" />
@@ -318,6 +318,7 @@
       <a class="sidebar-btn" href="/incidents"><span class="sb-icon">🚨</span><span class="sb-label" data-i18n="Incidents">Incidents</span></a>
       <a class="sidebar-btn" href="/tokens"><span class="sb-icon">⚙️</span><span class="sb-label" data-i18n="Account">Account</span></a>
       <a class="sidebar-btn" href="/help"><span class="sb-icon">❓</span><span class="sb-label" data-i18n="Help">Help</span></a>
+      <button class="sidebar-btn" onclick="openTips()" id="nav-tips"><span class="sb-icon">💡</span><span class="sb-label" data-i18n="Tips &amp; Tour">Tips &amp; Tour</span></button>
       <a class="sidebar-btn" href="/report"><span class="sb-icon">🐛</span><span class="sb-label" data-i18n="Report / Request">Report / Request</span></a>
       <a class="sidebar-btn" href="/live" target="_blank" style="display:block;text-decoration:none"><span class="sb-icon">🔴</span><span class="sb-label" data-i18n="Live Public Page ↗">Live Public Page ↗</span></a>
       <a class="sidebar-btn" href="/directory" target="_blank" style="display:block;text-decoration:none"><span class="sb-icon">📖</span><span class="sb-label" data-i18n="Net Directory ↗">Net Directory ↗</span></a>
@@ -352,6 +353,7 @@
 
     <!-- Content -->
     <div id="content">
+      <div id="tips-offer" role="region" aria-label="Tour" style="display:none"></div>
 
       <!-- NETS VIEW -->
       <div id="view-nets">
@@ -412,13 +414,13 @@
           </div>
           <div id="net-ares-section" style="margin-bottom:14px">
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:700">
-              <input type="checkbox" id="net-ares" style="accent-color:var(--lc-orange);width:16px;height:16px" />
+              <input type="checkbox" id="net-ares" onchange="onShiftNetToggle()" style="accent-color:var(--lc-orange);width:16px;height:16px" />
               <span data-i18n="Activation &amp; Incident Response — enables evacuation zone tracking, tactical positions, and traffic logging">Activation &amp; Incident Response — enables evacuation zone tracking, tactical positions, and traffic logging</span>
             </label>
           </div>
           <div id="net-storm-section" style="margin-bottom:14px">
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:700">
-              <input type="checkbox" id="net-storm-watch" onchange="onStormWatchToggle()" style="accent-color:#38bdf8;width:16px;height:16px" />
+              <input type="checkbox" id="net-storm-watch" onchange="onStormWatchToggle(); onShiftNetToggle()" style="accent-color:#38bdf8;width:16px;height:16px" />
               <span data-i18n="Storm Watch — take storm reports during the net and show them on a public page">Storm Watch — take storm reports during the net and show them on a public page</span>
             </label>
             <div id="net-storm-options" style="display:none;margin-top:10px;padding-left:24px;max-width:480px">
@@ -452,6 +454,11 @@
                 <input class="form-control" id="net-storm-report-url" type="url" maxlength="300" style="font-size:13px" placeholder="Empty = the Weather Service's own report form" data-i18n-placeholder="Empty = the Weather Service's own report form" />
               </div>
             </div>
+          </div>
+          <div id="net-handoff-section" class="form-group" style="display:none;max-width:320px">
+            <label for="net-handoff-minutes" style="font-size:12px" data-i18n="Show shift changes by the check-in form (minutes ahead)">Show shift changes by the check-in form (minutes ahead)</label>
+            <input class="form-control" id="net-handoff-minutes" type="number" min="0" max="120" value="10" style="font-size:13px;max-width:100px" />
+            <div style="font-size:11px;color:var(--text-muted);margin-top:3px" data-i18n="For net control and tactical positions. 0 turns it off.">For net control and tactical positions. 0 turns it off.</div>
           </div>
           <div id="net-broadcast-section" style="margin-bottom:14px">
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;font-weight:700">
@@ -1074,6 +1081,7 @@
                   <button class="btn btn-ghost" onclick="openPaperPrint(true)" data-i18n="🖨 Print">🖨 Print</button>
                   <button class="btn btn-ghost" onclick="openPaperScan()" data-i18n="📷 Scan Roster">📷 Scan Roster</button>
                   <button class="btn btn-ghost" onclick="openCheckinImportModal()" data-i18n="⬆ Import CSV">⬆ Import CSV</button>
+                  <button class="btn btn-ghost" onclick="openTips()" data-i18n="💡 Tips &amp; Tour">💡 Tips &amp; Tour</button>
                 </div>
               </div>
 
@@ -1166,36 +1174,36 @@
                     <div style="font-size:12px;font-weight:700;color:var(--lc-orange);letter-spacing:.05em;margin-bottom:8px" data-i18n="+ ADD TACTICAL POSITION">+ ADD TACTICAL POSITION</div>
                     <div class="form-row">
                       <div class="form-group mb-0">
-                        <label style="font-size:11px" data-i18n="Tactical Callsign *">Tactical Callsign *</label>
-                        <input class="form-control mono" id="tac-pos-callsign" placeholder="SHELTER 1" style="text-transform:uppercase;font-size:13px" />
+                        <label data-i18n="Tactical Callsign *">Tactical Callsign *</label>
+                        <input class="form-control mono" id="tac-pos-callsign" placeholder="SHELTER 1" style="text-transform:uppercase;" />
                       </div>
                       <div class="form-group mb-0">
-                        <label style="font-size:11px" data-i18n="Location">Location</label>
-                        <input class="form-control" id="tac-pos-location" placeholder="Optional" style="font-size:13px" data-i18n-placeholder="Optional" />
-                      </div>
-                    </div>
-                    <div class="form-row" style="margin-top:8px">
-                      <div class="form-group mb-0">
-                        <label style="font-size:11px" data-i18n="Assigned Operator Callsign">Assigned Operator Callsign</label>
-                        <input class="form-control mono" id="tac-pos-assigned-callsign" placeholder="Optional — who's planned for this" style="text-transform:uppercase;font-size:13px" data-i18n-placeholder="Optional — who's planned for this" />
-                      </div>
-                      <div class="form-group mb-0">
-                        <label style="font-size:11px" data-i18n="Assigned Operator Name">Assigned Operator Name</label>
-                        <input class="form-control" id="tac-pos-assigned-name" placeholder="Optional" style="font-size:13px" data-i18n-placeholder="Optional" />
+                        <label data-i18n="Location">Location</label>
+                        <input class="form-control" id="tac-pos-location" placeholder="Optional" data-i18n-placeholder="Optional" />
                       </div>
                     </div>
                     <div class="form-row" style="margin-top:8px">
                       <div class="form-group mb-0">
-                        <label style="font-size:11px"><span data-i18n="Scheduled Sign-On">Scheduled Sign-On</span> <span class="text-muted" data-i18n="(this year)">(this year)</span></label>
+                        <label data-i18n="Assigned Operator Callsign">Assigned Operator Callsign</label>
+                        <input class="form-control mono" id="tac-pos-assigned-callsign" placeholder="Optional — who's planned for this" style="text-transform:uppercase;" data-i18n-placeholder="Optional — who's planned for this" />
+                      </div>
+                      <div class="form-group mb-0">
+                        <label data-i18n="Assigned Operator Name">Assigned Operator Name</label>
+                        <input class="form-control" id="tac-pos-assigned-name" placeholder="Optional" data-i18n-placeholder="Optional" />
+                      </div>
+                    </div>
+                    <div class="form-row" style="margin-top:8px">
+                      <div class="form-group mb-0">
+                        <label><span data-i18n="Scheduled Sign-On">Scheduled Sign-On</span> <span class="text-muted" data-i18n="(this year)">(this year)</span></label>
                         <div style="display:flex;gap:6px">
-                          <select class="form-control" id="tac-pos-scheduled-month" style="font-size:13px;width:78px">
+                          <select class="form-control" id="tac-pos-scheduled-month" style="width:78px">
                             <option value="" data-i18n="Month">Month</option>
                             <option value="1">Jan</option><option value="2">Feb</option><option value="3">Mar</option>
                             <option value="4">Apr</option><option value="5">May</option><option value="6">Jun</option>
                             <option value="7">Jul</option><option value="8">Aug</option><option value="9">Sep</option>
                             <option value="10">Oct</option><option value="11">Nov</option><option value="12">Dec</option>
                           </select>
-                          <select class="form-control" id="tac-pos-scheduled-day" style="font-size:13px;width:66px">
+                          <select class="form-control" id="tac-pos-scheduled-day" style="width:66px">
                             <option value="" data-i18n="Day">Day</option>
                             <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option>
                             <option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option>
@@ -1205,7 +1213,7 @@
                             <option value="26">26</option><option value="27">27</option><option value="28">28</option><option value="29">29</option><option value="30">30</option>
                             <option value="31">31</option>
                           </select>
-                          <input class="form-control" type="time" id="tac-pos-scheduled-time" style="font-size:13px;width:110px" />
+                          <input class="form-control" type="time" id="tac-pos-scheduled-time" style="width:110px" />
                         </div>
                       </div>
                     </div>
@@ -1222,26 +1230,26 @@
                     <div style="font-size:12px;font-weight:700;color:var(--lc-orange);letter-spacing:.05em;margin-bottom:8px" data-i18n="+ ADD PLANNED SHIFT">+ ADD PLANNED SHIFT</div>
                     <div class="form-row">
                       <div class="form-group mb-0">
-                        <label style="font-size:11px" data-i18n="Callsign *">Callsign *</label>
-                        <input class="form-control mono" id="nc-shift-callsign" placeholder="W1ABC" style="text-transform:uppercase;font-size:13px" />
+                        <label data-i18n="Callsign *">Callsign *</label>
+                        <input class="form-control mono" id="nc-shift-callsign" placeholder="W1ABC" style="text-transform:uppercase;" />
                       </div>
                       <div class="form-group mb-0">
-                        <label style="font-size:11px" data-i18n="Name">Name</label>
-                        <input class="form-control" id="nc-shift-name" placeholder="Optional" style="font-size:13px" data-i18n-placeholder="Optional" />
+                        <label data-i18n="Name">Name</label>
+                        <input class="form-control" id="nc-shift-name" placeholder="Optional" data-i18n-placeholder="Optional" />
                       </div>
                     </div>
                     <div class="form-row" style="margin-top:8px">
                       <div class="form-group mb-0">
-                        <label style="font-size:11px"><span data-i18n="Scheduled Sign-On">Scheduled Sign-On</span> <span class="text-muted" data-i18n="(this year)">(this year)</span></label>
+                        <label><span data-i18n="Scheduled Sign-On">Scheduled Sign-On</span> <span class="text-muted" data-i18n="(this year)">(this year)</span></label>
                         <div style="display:flex;gap:6px">
-                          <select class="form-control" id="nc-shift-month" style="font-size:13px;width:78px">
+                          <select class="form-control" id="nc-shift-month" style="width:78px">
                             <option value="" data-i18n="Month">Month</option>
                             <option value="1">Jan</option><option value="2">Feb</option><option value="3">Mar</option>
                             <option value="4">Apr</option><option value="5">May</option><option value="6">Jun</option>
                             <option value="7">Jul</option><option value="8">Aug</option><option value="9">Sep</option>
                             <option value="10">Oct</option><option value="11">Nov</option><option value="12">Dec</option>
                           </select>
-                          <select class="form-control" id="nc-shift-day" style="font-size:13px;width:66px">
+                          <select class="form-control" id="nc-shift-day" style="width:66px">
                             <option value="" data-i18n="Day">Day</option>
                             <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option>
                             <option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option>
@@ -1251,7 +1259,7 @@
                             <option value="26">26</option><option value="27">27</option><option value="28">28</option><option value="29">29</option><option value="30">30</option>
                             <option value="31">31</option>
                           </select>
-                          <input class="form-control" type="time" id="nc-shift-time" style="font-size:13px;width:110px" />
+                          <input class="form-control" type="time" id="nc-shift-time" style="width:110px" />
                         </div>
                       </div>
                     </div>
@@ -1264,46 +1272,48 @@
 
               <!-- Quick checkin form — kept inside the sticky header so it's reachable
                    while scrolled down a long check-ins table (issue #13) -->
+              <div id="handoff-panel" style="display:none"></div>
               <div id="checkin-form-area" class="session-checkin-tab-content">
+              <h3 class="checkin-title" data-i18n="➕ CHECK IN A STATION">➕ CHECK IN A STATION</h3>
               <div class="checkin-new-row">
                 <div class="form-group callsign-field" style="position:relative">
-                  <label data-i18n="Callsign *">Callsign *</label>
+                  <label for="ci-call" data-i18n="Callsign *">Callsign *</label>
                   <input class="form-control mono" id="ci-call" placeholder="W1AW or suffix" style="text-transform:uppercase" autocomplete="off" />
                   <div id="cs-dropdown" style="display:none;position:absolute;top:100%;left:0;right:0;background:var(--surface);border:1px solid var(--lc-orange);border-radius:0 0 8px 8px;z-index:200;max-height:220px;overflow-y:auto;box-shadow:0 4px 12px rgba(0,0,0,.5)"></div>
                 </div>
                 <div class="lookup-info" id="ci-lookup-info"></div>
                 <div class="form-group name-field">
-                  <label><span data-i18n="Name">Name</span> <span id="ci-name-autofill-note" style="color:var(--success);font-size:10px;display:none" data-i18n="✓ auto-filled">✓ auto-filled</span></label>
+                  <label for="ci-name"><span data-i18n="Name">Name</span> <span id="ci-name-autofill-note" style="color:var(--success);font-size:10px;display:none" data-i18n="✓ auto-filled">✓ auto-filled</span></label>
                   <input class="form-control" id="ci-name" placeholder="Auto-filled from FCC lookup" data-i18n-placeholder="Auto-filled from FCC lookup" />
                 </div>
                 <div class="form-group sig-field">
-                  <label data-i18n="Signal">Signal</label>
+                  <label for="ci-sig" data-i18n="Signal">Signal</label>
                   <input class="form-control" id="ci-sig" placeholder="59" />
                 </div>
-                <div class="form-group ci-comments-group" style="width:140px">
-                  <label data-i18n="Comments">Comments</label>
+                <div class="form-group ci-comments-group" style="width:120px">
+                  <label for="ci-comments" data-i18n="Comments">Comments</label>
                   <input class="form-control" id="ci-comments" placeholder="Optional" data-i18n-placeholder="Optional" />
                 </div>
                 <div id="ci-zone-group" class="form-group" style="width:120px;display:none">
-                  <label style="font-size:11px" data-i18n="Evac Zone">Evac Zone</label>
-                  <input class="form-control" id="ci-zone" placeholder="Zone A" list="known-zones-list" style="font-size:13px" />
+                  <label for="ci-zone" data-i18n="Evac Zone">Evac Zone</label>
+                  <input class="form-control" id="ci-zone" placeholder="Zone A" list="known-zones-list" />
                   <datalist id="known-zones-list"></datalist>
                 </div>
                 <div id="ci-dmr-tg-group" class="form-group" style="width:110px;display:none">
-                  <label style="font-size:11px" data-i18n="Talk Group">Talk Group</label>
-                  <input class="form-control" id="ci-dmr-tg" placeholder="3117" style="font-size:13px" />
+                  <label for="ci-dmr-tg" data-i18n="Talk Group">Talk Group</label>
+                  <input class="form-control" id="ci-dmr-tg" placeholder="3117" />
                 </div>
                 <div id="ci-dmr-region-group" class="form-group" style="width:130px;display:none">
-                  <label style="font-size:11px" data-i18n="Region/State">Region/State</label>
-                  <input class="form-control" id="ci-dmr-region" placeholder="Illinois" style="font-size:13px" />
+                  <label for="ci-dmr-region" data-i18n="Region/State">Region/State</label>
+                  <input class="form-control" id="ci-dmr-region" placeholder="Illinois" />
                 </div>
-                <div class="form-group" style="width:auto;display:flex;align-items:flex-end;gap:6px;padding-bottom:2px">
-                  <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;white-space:nowrap;margin-bottom:0">
+                <div class="form-group" id="ci-traffic-group" style="width:auto">
+                  <label class="tick-label">
                     <input type="checkbox" id="ci-traffic" style="accent-color:var(--lc-red);width:16px;height:16px" />
                     <span data-i18n="Has Traffic">Has Traffic</span>
                   </label>
                 </div>
-                <button class="btn btn-primary" style="margin-bottom:0;height:33px;margin-top:auto" onclick="addCheckin()" data-i18n="Check In">Check In</button>
+                <button class="btn btn-primary" id="ci-add" onclick="addCheckin()" data-i18n="Check In">Check In</button>
               </div>
             </div>
             </div><!-- /session-sticky-header -->
@@ -1324,12 +1334,12 @@
                   <div id="storm-form-title" style="font-size:13px;font-weight:700;margin-bottom:8px"></div>
                   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:flex-end">
                     <div class="form-group mb-0" style="width:130px">
-                      <label for="storm-callsign" style="font-size:11px" data-i18n="Reported by *">Reported by *</label>
-                      <input class="form-control mono" id="storm-callsign" style="font-size:13px;text-transform:uppercase" list="storm-callsigns" autocomplete="off" maxlength="20" oninput="onStormCallsignInput()" /><datalist id="storm-callsigns"></datalist>
+                      <label for="storm-callsign" data-i18n="Reported by *">Reported by *</label>
+                      <input class="form-control mono" id="storm-callsign" style="text-transform:uppercase" list="storm-callsigns" autocomplete="off" maxlength="20" oninput="onStormCallsignInput()" /><datalist id="storm-callsigns"></datalist>
                     </div>
                     <div class="form-group mb-0" style="flex:1;min-width:140px">
-                      <label for="storm-name" style="font-size:11px" data-i18n="Name">Name</label>
-                      <input class="form-control" id="storm-name" style="font-size:13px" maxlength="100" />
+                      <label for="storm-name" data-i18n="Name">Name</label>
+                      <input class="form-control" id="storm-name" maxlength="100" />
                     </div>
                     <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;margin:0;padding-bottom:8px">
                       <input type="checkbox" id="storm-trained" style="accent-color:var(--lc-blue);width:16px;height:16px" /> <span data-i18n="Trained spotter">Trained spotter</span>
@@ -1338,49 +1348,49 @@
                       <input type="checkbox" id="storm-urgent" style="accent-color:var(--lc-red);width:16px;height:16px" /> <span data-i18n="Urgent">Urgent</span>
                     </label>
                     <div class="form-group mb-0" style="width:150px">
-                      <label for="storm-time" style="font-size:11px" data-i18n="Time seen (blank = now)">Time seen (blank = now)</label>
-                      <input class="form-control" id="storm-time" style="font-size:13px" type="time" />
+                      <label for="storm-time" data-i18n="Time seen (blank = now)">Time seen (blank = now)</label>
+                      <input class="form-control" id="storm-time" type="time" />
                     </div>
                   </div>
                   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:flex-end">
                     <div class="form-group mb-0" style="flex:1;min-width:140px">
-                      <label for="storm-kind" style="font-size:11px" data-i18n="What *">What *</label>
-                      <select class="form-control" id="storm-kind" onchange="onStormKindChange()" style="font-size:13px"></select>
+                      <label for="storm-kind" data-i18n="What *">What *</label>
+                      <select class="form-control" id="storm-kind" onchange="onStormKindChange()"></select>
                     </div>
                     <div id="storm-detail-group" class="form-group mb-0" style="flex:1;min-width:140px">
-                      <label for="storm-detail" style="font-size:11px" data-i18n="Detail">Detail</label>
-                      <select class="form-control" id="storm-detail" style="font-size:13px"></select>
+                      <label for="storm-detail" data-i18n="Detail">Detail</label>
+                      <select class="form-control" id="storm-detail"></select>
                     </div>
                     <div id="storm-amount-group" class="form-group mb-0" style="width:130px">
-                      <label for="storm-amount" id="storm-amount-label" style="font-size:11px"></label>
-                      <input class="form-control" id="storm-amount" style="font-size:13px" type="number" min="0.01" step="0.01" />
+                      <label for="storm-amount" id="storm-amount-label"></label>
+                      <input class="form-control" id="storm-amount" type="number" min="0.01" step="0.01" />
                     </div>
                     <div id="storm-measured-group" class="form-group mb-0" style="width:120px">
-                      <label for="storm-measured" style="font-size:11px" data-i18n="Measured?">Measured?</label>
-                      <select class="form-control" id="storm-measured" style="font-size:13px"><option value="" data-i18n="Estimated">Estimated</option><option value="1" data-i18n="Measured">Measured</option></select>
+                      <label for="storm-measured" data-i18n="Measured?">Measured?</label>
+                      <select class="form-control" id="storm-measured"><option value="" data-i18n="Estimated">Estimated</option><option value="1" data-i18n="Measured">Measured</option></select>
                     </div>
                   </div>
                   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:flex-end">
                     <div class="form-group mb-0" style="flex:1;min-width:140px">
-                      <label for="storm-place" style="font-size:11px" data-i18n="🌐 Nearest town or crossroads * (public)">🌐 Nearest town or crossroads * (public)</label>
-                      <input class="form-control" id="storm-place" placeholder="Hwy 116 at Covey Rd, Forestville" data-i18n-placeholder="Hwy 116 at Covey Rd, Forestville" style="font-size:13px" maxlength="200" oninput="onStormPlaceInput()" onchange="findStormPlace('place')" />
+                      <label for="storm-place" data-i18n="🌐 Nearest town or crossroads * (public)">🌐 Nearest town or crossroads * (public)</label>
+                      <input class="form-control" id="storm-place" placeholder="Hwy 116 at Covey Rd, Forestville" data-i18n-placeholder="Hwy 116 at Covey Rd, Forestville" maxlength="200" oninput="onStormPlaceInput()" onchange="findStormPlace('place')" />
                     </div>
                     <div class="form-group mb-0" style="flex:2;min-width:200px">
-                      <label for="storm-description" style="font-size:11px" data-i18n="🌐 What they saw (public)">🌐 What they saw (public)</label>
-                      <input class="form-control" id="storm-description" placeholder="Creek over the road, one lane blocked" data-i18n-placeholder="Creek over the road, one lane blocked" style="font-size:13px" maxlength="500" />
+                      <label for="storm-description" data-i18n="🌐 What they saw (public)">🌐 What they saw (public)</label>
+                      <input class="form-control" id="storm-description" placeholder="Creek over the road, one lane blocked" data-i18n-placeholder="Creek over the road, one lane blocked" maxlength="500" />
                     </div>
                   </div>
                   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:flex-end">
                     <div class="form-group mb-0" style="flex:1;min-width:140px">
-                      <label for="storm-exact" id="storm-exact-label" style="font-size:11px"></label>
+                      <label for="storm-exact" id="storm-exact-label"></label>
                       <div style="display:flex;gap:6px">
-                        <input class="form-control" id="storm-exact" placeholder="Address, coordinates or directions" data-i18n-placeholder="Address, coordinates or directions" style="font-size:13px;flex:1;min-width:0" maxlength="300" onchange="findStormPlace('exact', true)" />
+                        <input class="form-control" id="storm-exact" placeholder="Address, coordinates or directions" data-i18n-placeholder="Address, coordinates or directions" style="flex:1;min-width:0" maxlength="300" onchange="findStormPlace('exact', true)" />
                         <button type="button" class="btn btn-ghost btn-sm" onclick="findStormPlace('exact')" style="font-size:11px;white-space:nowrap" data-i18n="Find on map">Find on map</button>
                       </div>
                     </div>
                     <div class="form-group mb-0" style="flex:2;min-width:200px">
-                      <label for="storm-notes" style="font-size:11px" data-i18n="🔒 Notes for net control">🔒 Notes for net control</label>
-                      <input class="form-control" id="storm-notes" style="font-size:13px" maxlength="2000" />
+                      <label for="storm-notes" data-i18n="🔒 Notes for net control">🔒 Notes for net control</label>
+                      <input class="form-control" id="storm-notes" maxlength="2000" />
                     </div>
                   </div>
                   <div style="display:flex;gap:8px;align-items:center;font-size:12px;margin-bottom:6px">
@@ -1408,12 +1418,12 @@
               <div id="expected-panel-body" style="display:none;padding:12px;border-top:1px solid var(--lc-tan)">
                 <div id="expected-filter-row" style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:12px">
                   <div class="form-group" style="margin-bottom:0;width:90px">
-                    <label style="font-size:11px" data-i18n="Min. Check-ins">Min. Check-ins</label>
-                    <input class="form-control" type="number" id="exp-min" value="2" min="1" max="99" style="font-size:13px" />
+                    <label data-i18n="Min. Check-ins">Min. Check-ins</label>
+                    <input class="form-control" type="number" id="exp-min" value="2" min="1" max="99" />
                   </div>
                   <div class="form-group" style="margin-bottom:0;width:90px">
-                    <label style="font-size:11px" data-i18n="Past (weeks)">Past (weeks)</label>
-                    <input class="form-control" type="number" id="exp-weeks" value="4" min="1" max="52" style="font-size:13px" />
+                    <label data-i18n="Past (weeks)">Past (weeks)</label>
+                    <input class="form-control" type="number" id="exp-weeks" value="4" min="1" max="52" />
                   </div>
                   <button class="btn btn-primary btn-sm" onclick="loadExpectedStations()" data-i18n="Load List">Load List</button>
                 </div>
@@ -1441,12 +1451,12 @@
                   <p class="text-muted" style="font-size:12px;margin:0" data-i18n="Loading…">Loading…</p>
                 </div>
                 <div class="form-group" style="margin-top:10px;margin-bottom:10px">
-                  <label style="font-size:11px" data-i18n="Also page this callsign (optional)">Also page this callsign (optional)</label>
-                  <input class="form-control mono" id="dapnet-page-adhoc-callsign" placeholder="W1AW" style="text-transform:uppercase;font-size:13px;max-width:180px" />
+                  <label data-i18n="Also page this callsign (optional)">Also page this callsign (optional)</label>
+                  <input class="form-control mono" id="dapnet-page-adhoc-callsign" placeholder="W1AW" style="text-transform:uppercase;max-width:180px" />
                 </div>
                 <div class="form-group" style="margin-bottom:6px">
-                  <label style="font-size:11px" data-i18n="Message">Message</label>
-                  <textarea class="form-control" id="dapnet-page-text" rows="2" maxlength="160" oninput="updateDapnetPageCharCount()" style="font-size:13px"></textarea>
+                  <label data-i18n="Message">Message</label>
+                  <textarea class="form-control" id="dapnet-page-text" rows="2" maxlength="160" oninput="updateDapnetPageCharCount()"></textarea>
                   <p class="text-muted" style="font-size:11px;margin:4px 0 0" id="dapnet-page-char-count">0 / 80</p>
                 </div>
                 <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;margin-bottom:10px">
@@ -1526,24 +1536,24 @@
                 <!-- Add message form -->
                 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:flex-end">
                   <div class="form-group mb-0" style="width:90px">
-                    <label style="font-size:11px" data-i18n="Msg #">Msg #</label>
-                    <input class="form-control" id="tm-number" placeholder="NTS-001" style="font-size:12px" />
+                    <label data-i18n="Msg #">Msg #</label>
+                    <input class="form-control" id="tm-number" placeholder="NTS-001" />
                   </div>
                   <div class="form-group mb-0" style="width:100px">
-                    <label style="font-size:11px" data-i18n="Origin">Origin</label>
-                    <input class="form-control mono" id="tm-origin" placeholder="W1AW" style="font-size:12px;text-transform:uppercase" />
+                    <label data-i18n="Origin">Origin</label>
+                    <input class="form-control mono" id="tm-origin" placeholder="W1AW" style="text-transform:uppercase" />
                   </div>
                   <div class="form-group mb-0" style="flex:1;min-width:120px">
-                    <label style="font-size:11px" data-i18n="Destination">Destination</label>
-                    <input class="form-control" id="tm-dest" placeholder="Callsign or address" style="font-size:12px" data-i18n-placeholder="Callsign or address" />
+                    <label data-i18n="Destination">Destination</label>
+                    <input class="form-control" id="tm-dest" placeholder="Callsign or address" data-i18n-placeholder="Callsign or address" />
                   </div>
                   <div class="form-group mb-0" style="flex:1;min-width:140px">
-                    <label style="font-size:11px" data-i18n="Subject">Subject</label>
-                    <input class="form-control" id="tm-subject" placeholder="ICS-213 subject line" style="font-size:12px" data-i18n-placeholder="ICS-213 subject line" />
+                    <label data-i18n="Subject">Subject</label>
+                    <input class="form-control" id="tm-subject" placeholder="ICS-213 subject line" data-i18n-placeholder="ICS-213 subject line" />
                   </div>
                   <div class="form-group mb-0" style="width:120px">
-                    <label style="font-size:11px" data-i18n="Type">Type</label>
-                    <select class="form-control" id="tm-type" style="font-size:12px">
+                    <label data-i18n="Type">Type</label>
+                    <select class="form-control" id="tm-type">
                       <option value="formal" data-i18n="Formal">Formal</option>
                       <option value="informal" data-i18n="Informal">Informal</option>
                       <option value="health_welfare" data-i18n="Health &amp; Welfare">Health &amp; Welfare</option>
@@ -1551,8 +1561,8 @@
                   </div>
                 </div>
                 <div class="form-group mb-0" style="margin-bottom:10px">
-                  <label style="font-size:11px" data-i18n="Message">Message</label>
-                  <textarea class="form-control" id="tm-notes" rows="3" placeholder="Message body — this is the ICS-213 Message field" style="font-size:12px;resize:vertical" data-i18n-placeholder="Message body — this is the ICS-213 Message field"></textarea>
+                  <label data-i18n="Message">Message</label>
+                  <textarea class="form-control" id="tm-notes" rows="3" placeholder="Message body — this is the ICS-213 Message field" style="resize:vertical" data-i18n-placeholder="Message body — this is the ICS-213 Message field"></textarea>
                 </div>
                 <button class="btn btn-primary btn-sm" onclick="addTrafficMessage()" style="margin-bottom:10px" data-i18n="+ Log">+ Log</button>
                 <!-- Message list -->
@@ -1832,17 +1842,19 @@
   <script src="/static/js/auth.js?v=42"></script>
   <script src="/static/js/theme.js?v=1"></script>
   <script src="/static/js/i18n.js?v=4"></script>
-  <script src="/static/js/views.js?v=19"></script>
+  <script src="/static/js/views.js?v=20"></script>
   <script src="/static/js/branding.js?v=25"></script>
   <script src="/static/js/report.js?v=21"></script>
-  <script src="/static/js/nets.js?v=41"></script>
-  <script src="/static/js/sessions.js?v=41"></script>
-  <script src="/static/js/checkins.js?v=51"></script>
+  <script src="/static/js/nets.js?v=42"></script>
+  <script src="/static/js/sessions.js?v=42"></script>
+  <script src="/static/js/checkins.js?v=52"></script>
   <script src="/static/js/repeat.js?v=1"></script>
   <script src="/static/js/storm-map.js?v=4"></script>
   <script src="/static/js/storm.js?v=4"></script>
   <script src="/static/js/storm-shifts.js?v=1"></script>
-  <script src="/static/js/paper.js?v=6"></script>
+  <script src="/static/js/handoff.js?v=1"></script>
+  <script src="/static/js/tips.js?v=1"></script>
+  <script src="/static/js/paper.js?v=7"></script>
   <script src="/static/js/history.js?v=23"></script>
   <script src="/static/js/orgs.js?v=1"></script>
   <script src="/static/js/admin.js?v=55"></script>

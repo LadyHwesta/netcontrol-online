@@ -51,6 +51,7 @@ class NetCreate(BaseModel):
     script: Optional[str] = None   # net control script, shown alongside the check-in screen
     repeat_message: Optional[str] = Field(None, max_length=2000)   # read out every repeat_minutes during a net
     repeat_minutes: Optional[int] = Field(None, ge=1, le=240)
+    handoff_minutes: int = Field(10, ge=0, le=120)   # how early a shift change shows by the check-in form; 0 = never
     has_broadcast: bool = False    # e.g. a Newsline segment carried during the net
     broadcast_label: Optional[str] = None   # e.g. "Amateur Radio Newsline"
     reminder_enabled: bool = False   # email signed-up Net Control / Broadcaster before start
@@ -188,6 +189,7 @@ async def create_net(data: NetCreate, current_user: User = Depends(get_current_u
         script=data.script,
         repeat_message=data.repeat_message,
         repeat_minutes=data.repeat_minutes,
+        handoff_minutes=data.handoff_minutes,
         has_broadcast=data.has_broadcast,
         broadcast_label=(data.broadcast_label or None) if data.has_broadcast else None,
         reminder_enabled=data.reminder_enabled,
@@ -238,6 +240,7 @@ async def update_net(net_id: int, data: NetCreate, current_user: User = Depends(
     net.script = data.script
     net.repeat_message = data.repeat_message
     net.repeat_minutes = data.repeat_minutes
+    net.handoff_minutes = data.handoff_minutes
     net.has_broadcast = data.has_broadcast
     net.broadcast_label = (data.broadcast_label or None) if data.has_broadcast else None
     net.reminder_enabled = data.reminder_enabled

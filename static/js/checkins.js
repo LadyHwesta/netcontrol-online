@@ -811,28 +811,46 @@ function toggleExpectedTraffic(callsign, checked) {
 // panel (renderExpectedList()'s activation branch, above — the live sign-on/
 // off surface). Anything that changes a position (add/remove/sign-on/off)
 // calls this to refresh both in sync rather than re-deriving state twice.
-async function loadTacticalPositions() {
+let tacticalRedraw = false;   // news held back while a form in one of the lists was open
+
+// quietly: checking for changes made elsewhere, so nothing on screen is
+// disturbed when there are none, or no answer, or a form is open.
+async function loadTacticalPositions(quietly = false) {
   if (!currentSessionHasShifts) return;
+  const sid = currentSessionId;
   await loadStormShifts();
+  let positions = [], shifts = [];
   try {
-    tacticalPositions = await apiFetch(`/sessions/${currentSessionId}/tactical-positions`);
-  } catch {
-    tacticalPositions = [];
+    positions = await apiFetch(`/sessions/${sid}/tactical-positions`);
+    if (currentSessionIsActivation) shifts = await apiFetch(`/sessions/${sid}/net-control-shifts`);
+  } catch { if (quietly) return; }
+  if (sid !== currentSessionId) return;
+  const onNow = () => (p => p && p.current_callsign)(tacticalPositions.find(p => p.is_net_control));
+  const changed = JSON.stringify([positions, shifts]) !== JSON.stringify([tacticalPositions, netControlShifts]);
+  const before = onNow();
+  tacticalPositions = positions;
+  netControlShifts = shifts;
+  renderHandoffs();
+  tacticalRedraw = tacticalRedraw || changed || !quietly;
+  const formOpen = [...document.querySelectorAll('[id^="tac-signon-form-"],[id^="tac-edit-form-"],[id^="tac-history-"]')].some(el => el.style.display !== 'none');
+  if (tacticalRedraw && !(quietly && formOpen)) {
+    tacticalRedraw = false;
+    renderStationSchedule();
+    renderNetControlStatusCard();
+    renderNetControlShifts();
+    if (currentSessionIsActivation) renderExpectedList();
   }
-  netControlShifts = [];
-  if (currentSessionIsActivation) {
-    try { netControlShifts = await apiFetch(`/sessions/${currentSessionId}/net-control-shifts`); } catch {}
-  }
-  renderStationSchedule();
-  renderNetControlStatusCard();
-  renderNetControlShifts();
-  if (currentSessionIsActivation) renderExpectedList();
   // Net Control hands off through this same tactical position (issue #21 follow-up)
   // — refresh the duty bar/net script so a handoff shows up immediately everywhere
   // it's displayed, not just in this panel.
-  if (currentSessionData) {
+  if (currentSessionData && (!quietly || before !== onNow())) {
+    const script = document.getElementById('net-script-body').style.display;
     renderDutyBar(effectiveSession(currentSessionData));
     renderNetScript(effectiveSession(currentSessionData));
+    if (quietly) {
+      if (script === 'none') toggleNetScriptPanel();
+      loadCheckins();   // whoever took over is checked in too
+    }
   }
 }
 

@@ -88,8 +88,13 @@ def _qr(data: str) -> str:
     return f'<path transform="translate({QR_AT[0]} {QR_AT[1]}) scale({cell:.5f})" d="{path}" fill="#000" shape-rendering="crispEdges"/>'
 
 
-def draw(code: str, stations: list[dict], blank_rows: int, title: str, when: str, details: str) -> list[str]:
-    """One SVG for each page."""
+def _tick(x, y) -> str:
+    return f'<path d="M{x + 1} {y + 2.6}l1.2 1.3l2 -2.9" fill="none" stroke="#000" stroke-width=".8"/>'
+
+
+def draw(code: str, stations: list[dict], blank_rows: int, title: str, when: str, details: str, already_in: str = "") -> list[str]:
+    """One SVG for each page. A station with "in" (and "traffic") is printed with
+    its box ticked; already_in explains those ticks at the foot of the page."""
     pages = layout(len(stations), blank_rows)
     out = []
     for number, lines in enumerate(pages, 1):
@@ -115,9 +120,14 @@ def draw(code: str, stations: list[dict], blank_rows: int, title: str, when: str
                 parts.append(f'<rect x="{x}" y="{y + (ROW - BOX) / 2}" width="{BOX}" height="{BOX}" fill="none" stroke="#000" stroke-width=".4"/>')
             if kind == "station":
                 s = stations[n]
+                for x, key in ((IN_X, "in"), (TRAFFIC_X, "traffic")):
+                    if s.get(key):
+                        parts.append(_tick(x, y + (ROW - BOX) / 2))
                 parts.append(_clipped(CALL[0] + 2, y, CALL[1] - CALL[0] - 2.5, ROW, 5, s["callsign"], 'font-weight="700"'))
                 parts.append(_clipped(NAME[0] + 2, y, NAME[1] - NAME[0] - 2.5, ROW, 4.2, s.get("name")))
         foot = "To scan: lay the page flat, with all four corner squares in the picture."
+        if already_in:
+            parts.append(_text(14, HEIGHT - 9, 2.8, already_in, 'font-weight="700"'))
         parts.append(_text(14, HEIGHT - 5, 2.8, foot, 'fill="#333"'))
         parts.append(_text(14, HEIGHT - 1, 2.8, f"Page {number} of {len(pages)} · {code}", 'fill="#333"'))
         out.append(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {HEIGHT}" width="{WIDTH}mm" height="{HEIGHT}mm" '

@@ -57,7 +57,7 @@
 // silently ungated by app-shell caching and unavailable offline. Bumping a
 // shared file's version anywhere means bumping it in this list AND in every
 // one of the five precached pages' own tags, all to the same number.
-const CACHE_NAME = 'netcontrol-online-shell-v137';
+const CACHE_NAME = 'netcontrol-online-shell-v138';
 
 const PRECACHE_URLS = [
   '/',
@@ -70,7 +70,7 @@ const PRECACHE_URLS = [
   '/assignments',
   '/fediverse',
   '/static/offline.html',
-  '/static/app.css?v=42',
+  '/static/app.css?v=43',
   '/static/vendor/leaflet/leaflet.css?v=1',
   '/static/vendor/cropperjs/cropper.min.css?v=1',
   '/static/vendor/cropperjs/cropper.min.js?v=1',
@@ -79,17 +79,19 @@ const PRECACHE_URLS = [
   '/static/js/utils.js?v=25',
   '/static/js/auth.js?v=42',
   '/static/js/theme.js?v=1',
-  '/static/js/views.js?v=19',
+  '/static/js/views.js?v=20',
   '/static/js/branding.js?v=25',
   '/static/js/report.js?v=21',
-  '/static/js/nets.js?v=41',
-  '/static/js/sessions.js?v=41',
-  '/static/js/checkins.js?v=51',
+  '/static/js/nets.js?v=42',
+  '/static/js/sessions.js?v=42',
+  '/static/js/checkins.js?v=52',
   '/static/js/repeat.js?v=1',
   '/static/js/storm-map.js?v=4',
   '/static/js/storm.js?v=4',
   '/static/js/storm-shifts.js?v=1',
-  '/static/js/paper.js?v=6',
+  '/static/js/handoff.js?v=1',
+  '/static/js/tips.js?v=1',
+  '/static/js/paper.js?v=7',
   '/static/js/history.js?v=23',
   '/static/js/orgs.js?v=1',
   '/static/js/admin.js?v=55',

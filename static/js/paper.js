@@ -11,6 +11,7 @@ function paperModal(id, title, body, buttons, width = 520) {
   document.getElementById(id)?.remove();
   const modal = document.createElement('div');
   modal.id = id;
+  modal.className = 'clear-fields';
   modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:1000;display:flex;align-items:center;justify-content:center;padding:12px';
   modal.innerHTML = `
     <div role="dialog" aria-modal="true" aria-label="${esc(title)}" style="background:var(--surface);border:2px solid var(--lc-blue);border-radius:10px;padding:20px;max-width:${width}px;width:100%;max-height:100%;overflow-y:auto;box-sizing:border-box">
@@ -61,6 +62,7 @@ async function openPaperPrint(fromSession = false) {
         <input class="form-control" id="${id}-name" maxlength="100" autocomplete="off" /></div>
     </div>`;
   const pickDate = !paperFromSession && paperDates[0].starts_at;
+  const here = paperFromSession ? new Set(lastKnownCheckins.map(c => c.callsign)).size : 0;
   paperModal('paper-print-modal', `🖨 ${t('Print for This Net')}`, `
     ${pickDate ? `<div class="form-group" style="margin-bottom:12px"><label for="paper-date">${t('Net date')}</label>
       <select class="form-control" id="paper-date" onchange="fillPaperDuty()">
@@ -77,11 +79,16 @@ async function openPaperPrint(fromSession = false) {
       <span>${t('Check-in roster')}</span>
     </label>
     <div id="paper-roster-options" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+      ${paperFromSession ? `<label style="display:flex;gap:8px;align-items:center;cursor:pointer;flex-basis:100%;margin:0">
+        <input type="checkbox" id="paper-here" checked />
+        <span>${t('Include everyone checked in so far, already ticked')} <span class="text-muted">(${tn(here, '{n} station', '{n} stations')})</span></span>
+      </label>` : ''}
       ${number('paper-min', t('Min. Check-ins'), saved.min || 2, 1, 99)}
       ${number('paper-weeks', t('Past (weeks)'), saved.weeks || 4, 1, 52)}
       ${number('paper-blank', t('Empty lines, at least'), saved.blank ?? 12, 0, 100)}
       <p class="text-muted" style="font-size:12px;margin:0;flex-basis:100%">${t('Lists the stations with at least that many check-ins in those weeks. The empty lines are for everyone else.')}</p>
-    </div>`,
+    </div>
+    ${paperFromSession ? `<p style="font-size:13px;line-height:1.5;margin:12px 0 0">${t('To send it to someone, choose Save as PDF where you pick the printer, and email them the file. They can write on it, and a photo or scan of it can be read back in with Scan Roster.')}</p>` : ''}`,
     `<button class="btn btn-ghost" onclick="closePaperModal('paper-print-modal')">${t('Cancel')}</button>
      <button class="btn btn-primary" onclick="printPaper(this)">${t('Print')}</button>`);
   fillPaperDuty();
@@ -148,6 +155,8 @@ async function printPaper(btn) {
         method: 'POST',
         body: JSON.stringify({
           min_checkins: options.min, weeks: options.weeks, blank_rows: options.blank,
+          session_id: paperFromSession && document.getElementById('paper-here').checked ? currentSessionId : null,
+          printed_at: new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
           when, net_control: [duty.ncs_name, duty.ncs_callsign].filter(Boolean).join(', '),
         }),
       });
@@ -263,20 +272,25 @@ function showScanReview(result) {
   scannedLines.forEach((line, i) => { if (line.kind === 'written' && line.callsign) lookUpScanned(i); });
 }
 
+// Checked in already: only what was written next to them is new.
+const scanAddsToCheckin = line => line.kind === 'station' && line.already_in;
+
 function scanRow(line, i) {
   const written = line.kind === 'written';
+  const adds = scanAddsToCheckin(line);
   const picture = (src, alt) => src ? `<img src="${esc(src)}" alt="${alt}" style="display:block;max-width:100%;border:1px solid var(--lc-border);border-radius:4px;margin:4px 0" />` : '';
   const who = written
     ? `<input class="form-control mono" id="scan-call-${i}" value="${esc(line.callsign)}" maxlength="12" placeholder="${t('Call sign')}" aria-label="${t('Call sign')}" autocomplete="off" style="flex:1;min-width:110px;text-transform:uppercase" onchange="scannedCallChanged(${i})" />
        <input class="form-control" id="scan-name-${i}" value="${esc(line.name)}" ${line.name_on_file ? `data-found="${esc(line.name)}"` : ''} maxlength="100" placeholder="${t('Name')}" aria-label="${t('Name')}" autocomplete="off" style="flex:2;min-width:140px" />`
     : `<strong class="mono" style="min-width:80px">${esc(line.callsign)}</strong><span style="flex:1;min-width:110px">${esc(line.name)}</span>`;
-  const tag = line.already_in ? `<span class="badge badge-gray" id="scan-tag-${i}">${t('Already checked in')}</span>`
+  const tag = line.printed_in && !line.already_in ? `<span class="badge badge-gray">${t('Was checked in when this was printed')}</span>`
+    : line.already_in ? `<span class="badge badge-gray" id="scan-tag-${i}">${t('Already checked in')}</span>`
     : written && line.callsign && !line.callsign_sure ? `<span class="badge" id="scan-tag-${i}" style="background:var(--lc-orange);color:#000">${t('Not sure of the call sign, please check')}</span>`
     : line.unsure ? `<span class="badge" style="background:var(--lc-orange);color:#000">${t('Faint mark, please check')}</span>` : '';
   return `<div style="border-top:1px solid var(--lc-border);padding:7px 0">
     ${picture(line.picture, t('The line as written'))}
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-      <label style="display:flex;gap:5px;align-items:center;cursor:pointer;margin:0"><input type="checkbox" id="scan-in-${i}" onchange="countScanned()" ${line.checked_in && !line.already_in ? 'checked' : ''} /> ${t('In')}</label>
+      <label style="display:flex;gap:5px;align-items:center;cursor:pointer;margin:0"><input type="checkbox" id="scan-in-${i}" onchange="countScanned()" ${(adds ? line.has_traffic || line.notes_picture : line.checked_in && !line.already_in) ? 'checked' : ''} /> ${adds ? t('Update') : t('In')}</label>
       <label style="display:flex;gap:5px;align-items:center;cursor:pointer;margin:0"><input type="checkbox" id="scan-traffic-${i}" ${line.has_traffic ? 'checked' : ''} /> ${t('Traffic')}</label>
       ${who} ${tag}
     </div>
@@ -287,9 +301,10 @@ function scanRow(line, i) {
 }
 
 function countScanned() {
-  const n = scannedLines.filter((_, i) => document.getElementById(`scan-in-${i}`)?.checked).length;
+  const ticked = scannedLines.filter((_, i) => document.getElementById(`scan-in-${i}`)?.checked);
+  const updates = ticked.filter(scanAddsToCheckin).length, n = ticked.length - updates;
   const el = document.getElementById('paper-review-count');
-  if (el) el.textContent = tn(n, '{n} check-in to add', '{n} check-ins to add');
+  if (el) el.textContent = [n || !updates ? tn(n, '{n} check-in to add', '{n} check-ins to add') : '', updates ? tn(updates, '{n} to update', '{n} to update') : ''].filter(Boolean).join(', ');
 }
 
 function scannedCallChanged(i) {
@@ -320,12 +335,16 @@ async function lookUpScanned(i) {
 }
 
 async function savePaperScan(btn) {
-  const checkins = [], rows = [], unnamed = [];
+  const checkins = [], updates = [], rows = [], updateRows = [], unnamed = [];
   scannedLines.forEach((line, i) => {
     if (!document.getElementById(`scan-in-${i}`).checked) return;
     const typed = id => (document.getElementById(`${id}-${i}`)?.value || '').trim();
     const callsign = line.kind === 'written' ? typed('scan-call').toUpperCase() : line.callsign;
     if (!callsign) return unnamed.push(i);
+    if (scanAddsToCheckin(line)) {
+      updateRows.push(i);
+      return updates.push({ callsign, name: line.name || null, has_traffic: document.getElementById(`scan-traffic-${i}`).checked, comments: typed('scan-notes') || null });
+    }
     rows.push(i);
     checkins.push({
       callsign, name: (line.kind === 'written' ? typed('scan-name') : line.name) || null,
@@ -337,12 +356,14 @@ async function savePaperScan(btn) {
     document.getElementById(`scan-call-${unnamed[0]}`).focus();
     return toast(t('Type the call sign for each written line, or untick it'), 'error');
   }
-  if (!checkins.length) return toast(t('Nothing is ticked'), 'error');
+  rows.push(...updateRows);   // the server numbers them after the new ones
+  if (!rows.length) return toast(t('Nothing is ticked'), 'error');
   btnLoading(btn, true);
   btn.textContent = t('Adding…');
   try {
-    const result = await apiFetch(`/sessions/${currentSessionId}/paper-checkins`, { method: 'POST', body: JSON.stringify({ checkins }) });
-    toast(tn(result.imported, 'Added {n} check-in', 'Added {n} check-ins'), result.skipped ? 'error' : 'success');
+    const result = await apiFetch(`/sessions/${currentSessionId}/paper-checkins`, { method: 'POST', body: JSON.stringify({ checkins, updates }) });
+    toast([result.imported || !result.updated ? tn(result.imported, 'Added {n} check-in', 'Added {n} check-ins') : '',
+      result.updated ? tn(result.updated, 'Updated {n} check-in', 'Updated {n} check-ins') : ''].filter(Boolean).join('. '), result.skipped ? 'error' : 'success');
     if (result.skipped) {
       // Untick what went in, so pressing the button again only sends the rest.
       const failed = new Set(result.errors.map(e => rows[e.row - 1]));

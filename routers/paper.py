@@ -11,7 +11,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -22,8 +22,8 @@ from models import Checkin, Net, NetSchedule, NetSession, PaperRoster, StationRe
 from net_dates import schedule_zone
 from routers.checkins import CheckinCreate, CheckinImportError, CheckinImportResult, _create_checkin
 from routers.deps import get_current_user, limiter
-from routers.expected_stations import qualifying_stations
-from routers.helpers import _get_editable_net, _get_net_for_user, _get_session_for_user
+from routers.expected_stations import _suffix, qualifying_stations
+from routers.helpers import _get_editable_net, _get_net_for_user, _get_session_for_user, _preferred_names_for_net
 from routers.schedules import _duty_labels_for_session, _next_occurrences
 
 router = APIRouter()
@@ -64,12 +64,31 @@ class PaperRosterCreate(BaseModel):
     blank_rows: int = Field(12, ge=0, le=100)
     when: str = Field("", max_length=100)       # printed as given: the reader's own date format
     net_control: str = Field("", max_length=130)
+    session_id: Optional[int] = None            # a net in progress: who's already in is on it, ticked
+    printed_at: str = Field("", max_length=40)  # the time now, as the reader writes it
 
 
 class PaperRosterOut(BaseModel):
     code: str
     station_count: int
+    checked_in: int = 0
     pages: list[str]    # one SVG each
+
+
+async def _with_checkins(session: NetSession, net: Net, regulars: list[dict], db: AsyncSession) -> list[dict]:
+    """The regulars and everyone checked in to the session, in one list."""
+    names = await _preferred_names_for_net(net.id, db)
+    here: dict[tuple, dict] = {}
+    for c in (await db.execute(select(Checkin).filter(Checkin.session_id == session.id).order_by(Checkin.id))).scalars():
+        name = names.get(c.callsign) or c.name
+        # A GMRS license is shared by a family, so there each name is a station.
+        # Otherwise somebody who also took a position is still one station.
+        station = here.setdefault((c.callsign, name) if net.net_type == "gmrs" else (c.callsign,), {"callsign": c.callsign, "name": name, "in": True})
+        station["name"] = station["name"] or name
+        if c.has_traffic:
+            station["traffic"] = True
+    calls = {s["callsign"] for s in here.values()}
+    return sorted([*here.values(), *(r for r in regulars if r["callsign"] not in calls)], key=lambda s: _suffix(s["callsign"]))
 
 
 @router.post("/nets/{net_id}/paper-rosters", response_model=PaperRosterOut, status_code=201)
@@ -79,14 +98,21 @@ async def create_paper_roster(net_id: int, data: PaperRosterCreate, current_user
         {"callsign": s.callsign, "name": s.name}
         for s in await qualifying_stations(net_id, data.weeks, data.min_checkins, db)
     ]
+    if data.session_id:
+        session = await _get_session_for_user(data.session_id, current_user, db)
+        if session.net_id != net_id:
+            raise HTTPException(400, "That session belongs to a different net")
+        stations = await _with_checkins(session, net, stations, db)
+    checked_in = sum(bool(s.get("in")) for s in stations)
     code = "".join(secrets.choice(CODE_LETTERS) for _ in range(8))
     await db.execute(delete(PaperRoster).where(
         PaperRoster.net_id == net_id, PaperRoster.created_at < datetime.now(timezone.utc) - timedelta(days=KEEP_DAYS)))
     db.add(PaperRoster(net_id=net_id, code=code, stations=stations, blank_rows=data.blank_rows))
     details = " · ".join(filter(None, [net.frequency, f"Net Control: {data.net_control}" if data.net_control else None]))
-    pages = paper_sheet.draw(code, stations, data.blank_rows, net.name, data.when, details)
+    pages = paper_sheet.draw(code, stations, data.blank_rows, net.name, data.when, details,
+                             f"Printed ticks: checked in before {data.printed_at or 'this was printed'}." if checked_in else "")
     await db.commit()
-    return PaperRosterOut(code=code, station_count=len(stations), pages=pages)
+    return PaperRosterOut(code=code, station_count=len(stations), checked_in=checked_in, pages=pages)
 
 
 class ScannedLine(BaseModel):
@@ -100,6 +126,8 @@ class ScannedLine(BaseModel):
     has_traffic: bool
     unsure: bool = False              # a faint mark: worth a look
     already_in: bool = False
+    printed_in: bool = False          # the tick was printed, not made by hand
+    printed_traffic: bool = False
     picture: Optional[str] = None     # the line as it was written
     notes_picture: Optional[str] = None
 
@@ -155,6 +183,10 @@ def _read_lines(pages, stations, layout, already_in, names: dict, gmrs: bool) ->
             if kind == "station":
                 line.callsign, line.name = stations[n]["callsign"], stations[n]["name"]
                 line.already_in = line.callsign in already_in
+                if stations[n].get("in"):
+                    line.printed_in, line.checked_in = True, False
+                if stations[n].get("traffic"):
+                    line.printed_traffic, line.has_traffic = True, False
                 if line.unsure:
                     line.picture = page.picture(number, 0, paper_sheet.CALL[1])
             else:
@@ -235,11 +267,39 @@ async def scan_paper_roster(
                       missing_pages=[n for n in range(1, len(layout) + 1) if n not in read])
 
 
+class PaperUpdate(BaseModel):
+    """What was written next to a station that's already checked in."""
+    callsign: str = Field(max_length=12)
+    name: Optional[str] = Field(None, max_length=100)     # which one, on a shared GMRS license
+    has_traffic: bool = False
+    comments: Optional[str] = Field(None, max_length=2000)
+
+
 class PaperCheckins(BaseModel):
     checkins: list[CheckinCreate] = Field(max_length=500)
+    updates: list[PaperUpdate] = Field([], max_length=500)
 
 
-@router.post("/sessions/{session_id}/paper-checkins", response_model=CheckinImportResult)
+class PaperCheckinResult(CheckinImportResult):
+    updated: int = 0
+
+
+async def _add_to_checkin(session_id: int, data: PaperUpdate, db: AsyncSession) -> bool:
+    found = (await db.execute(select(Checkin).filter(
+        Checkin.session_id == session_id, func.upper(Checkin.callsign) == data.callsign.upper()).order_by(Checkin.id))).scalars().all()
+    if not found:
+        return False
+    checkin = next((c for c in found if data.name and c.name == data.name), found[0])
+    checkin.has_traffic = checkin.has_traffic or data.has_traffic
+    note = (data.comments or "").strip()
+    # Scanning the same page twice doesn't add it twice.
+    if note and note not in (checkin.comments or ""):
+        checkin.comments = f"{checkin.comments}; {note}" if checkin.comments else note
+    await db.commit()
+    return True
+
+
+@router.post("/sessions/{session_id}/paper-checkins", response_model=PaperCheckinResult)
 async def add_paper_checkins(session_id: int, data: PaperCheckins, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """Adds the check-ins the operator confirmed. Like the CSV import, one that
     can't be added is reported and doesn't stop the others."""
@@ -257,4 +317,10 @@ async def add_paper_checkins(session_id: int, data: PaperCheckins, current_user:
             imported += 1
         except HTTPException as e:
             errors.append(CheckinImportError(row=number, callsign=checkin.callsign, reason=str(e.detail)))
-    return CheckinImportResult(imported=imported, skipped=len(errors), errors=errors)
+    updated = 0
+    for number, change in enumerate(data.updates, len(data.checkins) + 1):
+        if await _add_to_checkin(session_id, change, db):
+            updated += 1
+        else:
+            errors.append(CheckinImportError(row=number, callsign=change.callsign, reason=f"{change.callsign} isn't checked in any more"))
+    return PaperCheckinResult(imported=imported, updated=updated, skipped=len(errors), errors=errors)

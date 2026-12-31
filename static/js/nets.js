@@ -64,6 +64,12 @@ function renderNets() {
   }).join('');
 }
 
+// Only nets with shifts have anything to announce.
+function onShiftNetToggle() {
+  const on = ['net-ares', 'net-storm-watch'].some(id => document.getElementById(id).checked);
+  document.getElementById('net-handoff-section').style.display = on ? '' : 'none';
+}
+
 function showNetForm() {
   editNetId = null;
   document.getElementById('net-form-title').textContent = t('New Net');
@@ -75,6 +81,8 @@ function showNetForm() {
   fillRepeatSettings({});
   document.getElementById('net-ares').checked = false;
   fillStormSettings({});
+  document.getElementById('net-handoff-minutes').value = 10;
+  onShiftNetToggle();
   document.getElementById('net-has-broadcast').checked = false;
   document.getElementById('net-broadcast-label').value = '';
   onBroadcastToggle();
@@ -290,6 +298,8 @@ async function editNet(id) {
   fillRepeatSettings(n);
   document.getElementById('net-ares').checked = !!n.is_ares;
   fillStormSettings(n);
+  document.getElementById('net-handoff-minutes').value = n.handoff_minutes ?? 10;
+  onShiftNetToggle();
   document.getElementById('net-has-broadcast').checked = !!n.has_broadcast;
   document.getElementById('net-broadcast-label').value = n.broadcast_label || '';
   onBroadcastToggle();
@@ -363,12 +373,15 @@ async function saveNet() {
   const website = document.getElementById('net-website').value.trim() || null;
   const aprs_map_enabled = is_gmrs ? false : document.getElementById('net-aprs-map-enabled').checked;
   if (!name) return toast(t('Net name is required'), 'error');
+  const handoffBox = document.getElementById('net-handoff-minutes');
+  if (!handoffBox.checkValidity()) return toast(t('Shift changes can show 0 to 120 minutes ahead'), 'error');
+  const handoff_minutes = handoffBox.value === '' ? 10 : parseInt(handoffBox.value, 10);
   if (!document.getElementById('net-storm-public-hours').checkValidity()) return toast(t('Storm reports can stay public for 0 to 168 hours after the net'), 'error');
   const repeat = readRepeatSettings();
   if (repeat.repeat_message && !(repeat.repeat_minutes >= 1 && repeat.repeat_minutes <= 240)) return toast(t('A repeating message can be read every 1 to 240 minutes'), 'error');
   try {
     if (editNetId) {
-      await apiFetch(`/nets/${editNetId}`, { method: 'PUT', body: JSON.stringify({ name, frequency, dmr_talkgroup, description, script, ...repeat, net_type, is_ares, ...readStormSettings(), has_broadcast, broadcast_label, reminder_enabled, reminder_minutes_before, public_listed, activitypub_announce, activitypub_hashtags, aprs_map_enabled, band, mode, ctcss_tone, region, state, website }) });
+      await apiFetch(`/nets/${editNetId}`, { method: 'PUT', body: JSON.stringify({ name, frequency, dmr_talkgroup, description, script, ...repeat, handoff_minutes, net_type, is_ares, ...readStormSettings(), has_broadcast, broadcast_label, reminder_enabled, reminder_minutes_before, public_listed, activitypub_announce, activitypub_hashtags, aprs_map_enabled, band, mode, ctcss_tone, region, state, website }) });
       // Sharing also has its own "Save Sharing" button below, but folding it into
       // this main save too means checking a share box and clicking the obvious
       // "save the form" button actually persists it -- previously that button
@@ -381,7 +394,7 @@ async function saveNet() {
       await saveAprsConfigIfVisible(editNetId);
       toast(t('Net updated'));
     } else {
-      await apiFetch('/nets', { method: 'POST', body: JSON.stringify({ name, frequency, dmr_talkgroup, description, script, ...repeat, net_type, is_ares, ...readStormSettings(), has_broadcast, broadcast_label, reminder_enabled, reminder_minutes_before, public_listed, activitypub_announce, activitypub_hashtags, aprs_map_enabled, band, mode, ctcss_tone, region, state, website }) });
+      await apiFetch('/nets', { method: 'POST', body: JSON.stringify({ name, frequency, dmr_talkgroup, description, script, ...repeat, handoff_minutes, net_type, is_ares, ...readStormSettings(), has_broadcast, broadcast_label, reminder_enabled, reminder_minutes_before, public_listed, activitypub_announce, activitypub_hashtags, aprs_map_enabled, band, mode, ctcss_tone, region, state, website }) });
       toast(t('Net created'));
     }
     cancelNetForm();

@@ -129,6 +129,10 @@ class ThemeUpdate(BaseModel):
     theme: Literal["lcars", "dark", "light", "high-contrast", "pink", "purple", "blue", "matrix", "earth", "system"]
 
 
+class TipsUpdate(BaseModel):
+    tips: bool
+
+
 class LanguageUpdate(BaseModel):
     language: Optional[str] = None  # ISO code, or null to reset to English/browser default
 
@@ -595,6 +599,15 @@ async def update_theme(
     db: AsyncSession = Depends(get_db),
 ):
     current_user.theme = data.theme
+    await db.commit()
+    await db.refresh(current_user)
+    return current_user
+
+
+@router.patch("/auth/tips", response_model=UserOut)
+async def update_tips(data: TipsUpdate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """Explanations on the fields (static/js/tips.js), on or off."""
+    current_user.tips = data.tips
     await db.commit()
     await db.refresh(current_user)
     return current_user

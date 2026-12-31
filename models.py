@@ -59,6 +59,7 @@ class User(Base):
     is_admin = Column(Boolean, default=False, nullable=False)
     notify_new_registrations = Column(Boolean, default=False, nullable=False)  # email opt-in for new signups
     theme = Column(String(20), default="lcars", nullable=False)  # lcars | dark | light | high-contrast | pink | purple | blue | matrix | earth | system
+    tips = Column(Boolean, nullable=True)   # explanations on the fields; null = not asked yet
     language = Column(String(10), nullable=True)  # ISO code (e.g. "es"); null = English / browser default
     email_verified = Column(Boolean, default=True, nullable=False)  # False only when SMTP is configured and a verification email was actually sent
     verification_token = Column(String(64), nullable=True)
@@ -281,6 +282,8 @@ class Net(Base):
     # A message net control reads out every so often. The timer is on the session.
     repeat_message = Column(Text, nullable=True)       # same markup and {{variables}} as script
     repeat_minutes = Column(Integer, nullable=True)    # set whenever repeat_message is
+    # A change of net control or of a position shows by the check-in form this long ahead; 0 = never.
+    handoff_minutes = Column(Integer, default=10, server_default="10", nullable=False)
     dmr_talkgroup = Column(String(20), nullable=True)  # Default DMR talk group for check-ins (ham only)
     script = Column(Text, nullable=True)  # Net control script, shown alongside the check-in screen
     has_broadcast = Column(Boolean, default=False, nullable=False)  # e.g. a Newsline segment carried during the net

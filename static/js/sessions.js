@@ -55,6 +55,7 @@ async function openNet(netId) {
   showView('session');
   switchSubTab('sessions');
   await loadSessions();
+  offerTips();
 }
 
 // Step back from a live session to this net's Sessions list, without ending
@@ -519,6 +520,8 @@ async function loadSessionLive(sessionId) {
     // Control handoff state from the very first paint (issue #21 follow-up).
     tacticalPositions = [];
     if (currentSessionHasShifts) await loadTacticalPositions();
+    renderHandoffs();
+    offerTips();
     renderDutyBar(effectiveSession(s));
     renderNetScript(effectiveSession(s));
     // An offline entry (issue #20) has no live view to speak of — Expected

@@ -257,3 +257,66 @@ async def test_old_rosters_are_cleared(client, admin_headers, net):
         from sqlalchemy import select
         codes = (await db.execute(select(PaperRoster.code))).scalars().all()
     assert len(codes) == 1 and "OLD" not in codes
+
+
+class TestDuringANet:
+    """A roster printed while the net is on: everyone checked in so far is on it, ticked."""
+
+    @pytest.fixture
+    def under_way(self, client, admin_headers, regulars):
+        sid = client.post(f"/nets/{regulars['id']}/sessions", json={}, headers=admin_headers).json()["id"]
+        for call, traffic in (("N0ONE", True), ("W1AW", False), ("W7NEW", False)):
+            client.post(f"/sessions/{sid}/checkins", json={"callsign": call, "name": f"{call} Now", "has_traffic": traffic}, headers=admin_headers)
+        roster = print_roster(client, admin_headers, regulars["id"], session_id=sid, printed_at="Dec 30, 8:42 PM")
+        return roster, sid
+
+    async def _stations(self, code):
+        async with SessionLocal() as db:
+            from sqlalchemy import select
+            return (await db.execute(select(PaperRoster.stations).filter(PaperRoster.code == code))).scalar_one()
+
+    async def test_lists_everyone_once(self, under_way):
+        roster, _ = under_way
+        stations = await self._stations(roster["code"])
+        assert {(s["callsign"], s.get("in"), s.get("traffic")) for s in stations} == {
+            ("K7ABC", None, None), ("N0ONE", True, True), ("W1AW", True, None), ("W7NEW", True, None)}
+        assert roster["station_count"] == 4 and roster["checked_in"] == 3
+        assert "Printed ticks: checked in before Dec 30, 8:42 PM." in roster["pages"][0]
+        assert roster["pages"][0].count('stroke-width=".8"') == 4      # three in, one with traffic
+
+    def test_printed_ticks_are_not_new_check_ins(self, client, admin_headers, regulars, under_way):
+        roster, sid = under_way
+        # Order by suffix: K7ABC, W1AW, W7NEW, N0ONE. Printed ticks look like handmade ones.
+        ticks = [(1, "in"), (2, "in"), (3, "in"), (3, "traffic")]
+        image = picture(roster["code"], 1, [{}] * 4, 12, ticks=[*ticks, (0, "in"), (1, "traffic")])
+        lines = {line["callsign"]: line for line in scan(client, admin_headers, sid, image).json()["lines"]}
+        assert lines["K7ABC"]["checked_in"] and not lines["K7ABC"]["printed_in"]
+        for call in ("W1AW", "W7NEW", "N0ONE"):
+            assert lines[call]["printed_in"] and lines[call]["already_in"] and not lines[call]["checked_in"]
+        assert lines["W1AW"]["has_traffic"]                                             # added by hand
+        assert not lines["N0ONE"]["has_traffic"] and lines["N0ONE"]["printed_traffic"]  # was there
+
+    def test_notes_are_added_to_the_check_in(self, client, admin_headers, under_way):
+        _, sid = under_way
+        send = {"checkins": [{"callsign": "K7ABC"}], "updates": [
+            {"callsign": "w1aw", "has_traffic": True, "comments": "Leaving at 9"}, {"callsign": "W9GONE", "comments": "x"}]}
+        data = client.post(f"/sessions/{sid}/paper-checkins", json=send, headers=admin_headers).json()
+        assert (data["imported"], data["updated"], data["skipped"], data["errors"][0]["row"]) == (1, 1, 1, 3)
+        for comments in ("Leaving at 9", "Back at 10", "", None):     # the same note again changes nothing
+            client.post(f"/sessions/{sid}/paper-checkins", json={"checkins": [], "updates": [{"callsign": "W1AW", "comments": comments}]}, headers=admin_headers)
+        w1aw = next(c for c in client.get(f"/sessions/{sid}/checkins", headers=admin_headers).json() if c["callsign"] == "W1AW")
+        assert w1aw["has_traffic"] and w1aw["comments"] == "Leaving at 9; Back at 10"
+
+    def test_session_has_to_be_this_nets(self, client, admin_headers, under_way):
+        other = client.post("/nets", json={"name": "Other"}, headers=admin_headers).json()
+        assert client.post(f"/nets/{other['id']}/paper-rosters", json={"session_id": under_way[1]}, headers=admin_headers).status_code == 400
+
+    async def test_a_family_on_one_gmrs_license_is_listed_by_name(self, client, admin_headers):
+        net = client.post("/nets", json={"name": "Family", "net_type": "gmrs"}, headers=admin_headers).json()
+        sid = client.post(f"/nets/{net['id']}/sessions", json={}, headers=admin_headers).json()["id"]
+        for name in ("Ann", "Bob"):
+            client.post(f"/sessions/{sid}/checkins", json={"callsign": "WRAB123", "name": name}, headers=admin_headers)
+        roster = print_roster(client, admin_headers, net["id"], session_id=sid)
+        assert [s["name"] for s in await self._stations(roster["code"])] == ["Ann", "Bob"]
+        client.post(f"/sessions/{sid}/paper-checkins", json={"checkins": [], "updates": [{"callsign": "WRAB123", "name": "Bob", "comments": "Portable"}]}, headers=admin_headers)
+        assert {c["name"]: c["comments"] for c in client.get(f"/sessions/{sid}/checkins", headers=admin_headers).json()} == {"Ann": None, "Bob": "Portable"}

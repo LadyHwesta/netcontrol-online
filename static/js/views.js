@@ -18,4 +18,5 @@ function showView(view, netId) {
     const id = netId || currentNetId || (nets.length ? nets[0].id : null);
     if (id) loadHistory(id);
   }
+  offerTips();
 }

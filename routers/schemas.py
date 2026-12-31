@@ -23,6 +23,7 @@ class UserOut(BaseModel):
     is_admin: bool
     notify_new_registrations: bool
     theme: str
+    tips: Optional[bool] = None   # None = not asked yet
     language: Optional[str] = None
     email_verified: bool
     created_at: datetime
@@ -69,6 +70,7 @@ class NetOut(BaseModel):
     script: Optional[str] = None
     repeat_message: Optional[str] = None
     repeat_minutes: Optional[int] = None
+    handoff_minutes: int = 10
     has_broadcast: bool = False
     broadcast_label: Optional[str] = None
     public_listed: bool = False

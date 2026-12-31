@@ -848,6 +848,63 @@
        stacked it stays right under the call sign. */
     .checkin-new-row .lookup-info { order: 1; flex-basis: 100%; margin-top: -4px; position: relative; }
 
+    /* ===== LIVE SESSION: fields that look like fields =====
+       The line round a box is mixed from the text color, so it stands out in
+       every theme; the plain one before it is for browsers that can't mix. */
+    #live-session-panel, .clear-fields { --field-line: var(--text-muted); --field-fill: var(--bg); }
+    @supports (color: color-mix(in srgb, red, blue)) {
+      #live-session-panel, .clear-fields { --field-line: color-mix(in srgb, var(--text) 60%, var(--surface)); }
+    }
+    #live-session-panel .form-group label, .clear-fields .form-group label { font-size: 13px; letter-spacing: .3px; text-transform: none; color: var(--text); }
+    #live-session-panel .form-control, .clear-fields .form-control {
+      background: var(--field-fill); border: 1px solid var(--field-line); border-bottom: 2px solid var(--lc-orange);
+      border-radius: 4px; font-size: 14px;
+    }
+    #live-session-panel .form-control:focus, .clear-fields .form-control:focus { border-color: var(--lc-gold); box-shadow: 0 0 0 2px var(--lc-gold); }
+    #live-session-panel .form-control::placeholder, .clear-fields .form-control::placeholder { color: var(--text); opacity: .6; }
+
+    #checkin-form-area { border: 2px solid var(--lc-orange); border-radius: 8px; background: var(--surface2); padding: 10px 14px 12px; margin: 10px 0 8px; }
+    .checkin-title { margin: 0 0 8px; font-size: 14px; font-weight: 700; letter-spacing: .06em; color: var(--text); }
+    #checkin-form-area .checkin-new-row { margin-bottom: 0; }
+    #checkin-form-area .form-group label { font-size: 14px; }
+    #checkin-form-area .form-control { font-size: 16px; min-height: 40px; }
+    #checkin-form-area .callsign-field { width: 155px; }
+    #checkin-form-area .sig-field { width: 70px; }
+    [data-theme="matrix"] #live-session-panel .form-group label, [data-theme="matrix"] .checkin-title { color: var(--lc-orange); }
+    #checkin-form-area #ci-call { font-weight: 700; }
+    #checkin-form-area #ci-call::placeholder { font-weight: 400; }
+    #checkin-form-area .tick-label { display: flex; align-items: center; gap: 7px; min-height: 40px; margin: 0; cursor: pointer; white-space: nowrap; }
+    #checkin-form-area .tick-label input { accent-color: var(--lc-red); width: 20px; height: 20px; }
+    .checkin-new-row > .btn { min-height: 40px; font-size: 13px; }
+    #checkin-form-area .lookup-info:empty { display: none; }
+
+    /* ===== SHIFT CHANGES ===== */
+    .handoff { border: 2px solid var(--lc-gold); border-radius: 8px; background: var(--surface2); padding: 8px 12px; margin: 10px 0 0; font-size: 14px; }
+    .handoff.late { border-width: 4px; }
+    .handoff-line { display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap; }
+    .handoff-line > strong { font-size: 15px; }
+    .handoff-when { font-weight: 700; color: var(--lc-gold); }
+    .handoff-who { flex: 1; min-width: 200px; overflow-wrap: anywhere; }
+    .handoff-buttons { display: flex; gap: 6px; flex-wrap: wrap; }
+    .handoff-form { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-top: 10px; }
+    .handoff-form .form-group { margin: 0; flex: 1; min-width: 130px; }
+    .handoff-form .btn { min-height: 34px; }
+
+    /* ===== TIPS & TOUR ===== */
+    #tips-offer { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 1px solid var(--lc-blue); border-radius: 8px; background: var(--surface2); padding: 10px 14px; margin-bottom: 16px; font-size: 14px; }
+    #tips-offer span { flex: 1; min-width: 200px; }
+    #tip {
+      position: fixed; z-index: 1150; max-width: min(320px, calc(100vw - 16px)); box-sizing: border-box; pointer-events: none;
+      background: var(--text); color: var(--bg); border-radius: 6px; padding: 8px 11px; font-size: 13px; line-height: 1.45; box-shadow: 0 3px 14px rgba(0,0,0,.5);
+    }
+    #tour { position: fixed; inset: 0; z-index: 1300; }
+    #tour-ring { position: fixed; border: 3px solid var(--lc-gold); border-radius: 8px; box-shadow: 0 0 0 9999px rgba(0,0,0,.65); box-sizing: border-box; pointer-events: none; }
+    #tour-card { position: fixed; width: min(360px, calc(100vw - 16px)); box-sizing: border-box; background: var(--surface); border: 2px solid var(--lc-gold); border-radius: 8px; padding: 14px 16px; }
+    #tour-card h3 { margin: 0 0 6px; font-size: 16px; color: var(--text); }
+    #tour-card p { margin: 0 0 12px; font-size: 14px; line-height: 1.5; }
+    .tour-buttons { display: flex; gap: 8px; align-items: center; }
+    .tour-buttons #tour-count { margin-right: auto; font-size: 12px; }
+
     /* ===== REPEATING MESSAGE ===== */
     #repeat-panel { border: 1px solid var(--lc-blue); border-radius: 8px; padding: 6px 12px; margin-bottom: 12px; background: var(--surface); }
     .repeat-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
