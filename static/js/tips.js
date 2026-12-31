@@ -1,7 +1,7 @@
 // ============================================================
 // TIPS & TOUR — short explanations on fields and buttons, and a walk around
 // the screen. Tips are off unless somebody turns them on (saved on the
-// account). A new account is offered both once.
+// account). Everybody is told about them once, in a window after signing in.
 // ============================================================
 const TIPS = {
   // Check-in form
@@ -133,19 +133,40 @@ function openTips() {
      <button class="btn btn-primary" onclick="closePaperModal('tips-modal');startTour()">${t('Start the Tour')}</button>`);
 }
 
-// The offer sits at the top of the page rather than over it: somebody may be on the air.
+// Everybody is told about this once. On the list of nets that is a window. In a
+// live session it's a bar at the top instead: somebody may be on the air.
 function offerTips() {
   const el = document.getElementById('tips-offer');
   const live = inLiveSession();
   const seen = currentUser && localStorage.getItem(`nt_tour_live_${currentUser.id}`);
   const fresh = currentUser && currentUser.tips == null;
+  if (fresh && activeView === 'nets') openTipsWelcome();
+  else closePaperModal('tips-welcome');
   // Someone who wanted help once is offered the check-in screen's tour the first time they get there.
-  if (!fresh && !(live && tipsOn() && !seen)) { el.style.display = 'none'; return; }
-  el.innerHTML = `<span>👋 ${live ? t('First time at this screen? A short tour shows what each part is for.') : t('New here? A short tour shows you around.')}</span>
+  if (!live || !(fresh || (tipsOn() && !seen))) { el.style.display = 'none'; return; }
+  el.innerHTML = `<span>👋 ${t('First time at this screen? A short tour shows what each part is for.')}</span>
     <button class="btn btn-primary btn-sm" onclick="acceptTour()">${t('Show Me')}</button>
     ${fresh ? `<button class="btn btn-ghost btn-sm" onclick="saveTips(true)">${t('Just Turn On Tips')}</button>` : ''}
     <button class="btn btn-ghost btn-sm" onclick="declineTour()">${t('No Thanks')}</button>`;
   el.style.display = '';
+}
+function openTipsWelcome() {
+  if (document.getElementById('tips-welcome')) return;
+  const modal = paperModal('tips-welcome', `💡 ${t('New: Tips & Tour')}`, `
+    <p style="font-size:14px;line-height:1.5;margin:0 0 10px">${t('Tips explain a field or button when you point at it or click in it. The tour walks you around the screen in about a minute.')}</p>
+    <p style="font-size:14px;line-height:1.5;margin:0">${t('Tips are off unless you turn them on. You can change your mind any time under 💡 Tips & Tour in the side menu.')}</p>`,
+    `<button class="btn btn-ghost" onclick="answerTipsWelcome(false)">${t('No Thanks')}</button>
+     <button class="btn btn-ghost" onclick="answerTipsWelcome(true, true)">${t('Turn On Tips and Take the Tour')}</button>
+     <button class="btn btn-primary" onclick="answerTipsWelcome(true)">${t('Turn On Tips')}</button>`);
+  const box = modal.querySelector('[role=dialog]');
+  box.tabIndex = -1;      // read out at once, without a button that a stray Enter would press
+  box.style.outline = 'none';
+  box.focus();
+}
+function answerTipsWelcome(on, tour) {
+  closePaperModal('tips-welcome');
+  saveTips(on);
+  if (tour) startTour();
 }
 function acceptTour() {
   if (currentUser.tips == null) saveTips(true);
@@ -257,7 +278,7 @@ window.addEventListener('resize', placeTour);
 document.addEventListener('scroll', placeTour, { capture: true, passive: true });
 
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') hideTip();
+  if (e.key === 'Escape') { hideTip(); if (document.getElementById('tips-welcome')) answerTipsWelcome(false); }
   const card = document.getElementById('tour-card');
   if (!card) return;
   if (e.key === 'Escape') endTour();

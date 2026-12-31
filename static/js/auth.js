@@ -154,7 +154,7 @@ async function doResetPassword(btn) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: window._resetpwToken, password: pass }),
     });
-    const data = await res.json();
+    const data = await readReply(res);
     if (!res.ok) throw new Error(data.detail || 'Could not reset password');
     token = data.access_token;
     currentUser = data.user;
@@ -292,6 +292,12 @@ function resetCaptcha(which) {
   }
 }
 
+// A server that is down or restarting answers with a plain page, not data.
+async function readReply(res) {
+  try { return await res.json(); }
+  catch (e) { throw new Error(t('The server had a problem. Wait a minute, then try again.')); }
+}
+
 async function doLogin() {
   clearAuthError();
   const user = document.getElementById('login-user').value.trim();
@@ -305,7 +311,7 @@ async function doLogin() {
       method: 'POST', body: form,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
     });
-    const data = await res.json();
+    const data = await readReply(res);
     if (!res.ok) throw new Error(data.detail || 'Login failed');
     token = data.access_token;
     currentUser = data.user;
@@ -399,7 +405,7 @@ async function doSetPassword(btn) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: window._setpwToken, password: pass }),
     });
-    const data = await res.json();
+    const data = await readReply(res);
     if (!res.ok) throw new Error(data.detail || 'Could not set password');
     token = data.access_token;
     currentUser = data.user;
