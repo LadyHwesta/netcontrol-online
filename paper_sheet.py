@@ -94,7 +94,7 @@ def _tick(x, y) -> str:
 
 def draw(code: str, stations: list[dict], blank_rows: int, title: str, when: str, details: str, already_in: str = "") -> list[str]:
     """One SVG for each page. A station with "in" (and "traffic") is printed with
-    its box ticked; already_in explains those ticks at the foot of the page."""
+    its box ticked, and one with "post" has that under the name; already_in explains those ticks at the foot of the page."""
     pages = layout(len(stations), blank_rows)
     out = []
     for number, lines in enumerate(pages, 1):
@@ -111,7 +111,7 @@ def draw(code: str, stations: list[dict], blank_rows: int, title: str, when: str
             y = TOP + i * ROW
             parts.append(f'<rect x=".1" y="{y}" width="{WIDTH - .2}" height="{ROW}" fill="none" stroke="#777" stroke-width=".2"/>')
             if kind == "heading":
-                parts.append(_text(3, y + 5.5, 3.6, "NOT ON THE ROSTER, AND GUESTS", 'font-weight="700"'))
+                parts.append(_text(3, y + 5.5, 3.6, "NOT ON THE ROSTER, AND GUESTS" if stations else "STATIONS", 'font-weight="700"'))
                 parts.append(_text(NAME[1] + 2, y + 5.3, 2.8, "Please print in block capitals", 'fill="#333"'))
                 continue
             for x in (14, CALL[0], NAME[0], NOTES[0]):
@@ -124,7 +124,10 @@ def draw(code: str, stations: list[dict], blank_rows: int, title: str, when: str
                     if s.get(key):
                         parts.append(_tick(x, y + (ROW - BOX) / 2))
                 parts.append(_clipped(CALL[0] + 2, y, CALL[1] - CALL[0] - 2.5, ROW, 5, s["callsign"], 'font-weight="700"'))
-                parts.append(_clipped(NAME[0] + 2, y, NAME[1] - NAME[0] - 2.5, ROW, 4.2, s.get("name")))
+                width, post = NAME[1] - NAME[0] - 2.5, s.get("post")
+                parts.append(_clipped(NAME[0] + 2, y, width, 5.2 if post else ROW, 3.8 if post else 4.2, s.get("name")))
+                if post:
+                    parts.append(_clipped(NAME[0] + 2, y + 4.6, width, 3.2, 2.6, post))
         foot = "To scan: lay the page flat, with all four corner squares in the picture."
         if already_in:
             parts.append(_text(14, HEIGHT - 9, 2.8, already_in, 'font-weight="700"'))

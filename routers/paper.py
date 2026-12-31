@@ -7,7 +7,7 @@ the script is put together in the browser (static/js/paper.js), like the live on
 import logging
 import secrets
 from datetime import datetime, time, timedelta, timezone
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
@@ -18,13 +18,17 @@ from starlette.concurrency import run_in_threadpool
 import handwriting
 import paper_sheet
 from database import get_db
-from models import Checkin, Net, NetSchedule, NetSession, PaperRoster, StationRemark, User
+from models import (
+    ActivationSchedule, Checkin, Net, NetControlShift, NetSchedule, NetSession, PaperRoster, StationRemark, StormShift,
+    TacticalPosition, User, utcnow,
+)
 from net_dates import schedule_zone
 from routers.checkins import CheckinCreate, CheckinImportError, CheckinImportResult, _create_checkin
 from routers.deps import get_current_user, limiter
 from routers.expected_stations import _suffix, qualifying_stations
 from routers.helpers import _get_editable_net, _get_net_for_user, _get_session_for_user, _preferred_names_for_net
 from routers.schedules import _duty_labels_for_session, _next_occurrences
+from routers.tactical import _position_to_out
 
 router = APIRouter()
 
@@ -58,13 +62,122 @@ async def paper_dates(net_id: int, current_user: User = Depends(get_current_user
     ]
 
 
+class PlannedShift(BaseModel):
+    position: Optional[str]         # None for net control
+    location: Optional[str] = None
+    callsign: Optional[str] = None  # None: nobody has it yet
+    name: Optional[str] = None
+    starts_at: Optional[datetime] = None
+    ends_at: Optional[datetime] = None
+    on_now: bool = False
+    up_next: bool = False
+
+
+class ShiftPlan(BaseModel):
+    schedule_id: Optional[int]      # a saved activation schedule; None for the session's or the net's own shifts
+    name: Optional[str] = None
+    shifts: list[PlannedShift]
+
+
+def _same(a: Optional[str], b: Optional[str]) -> bool:
+    return bool(a and b) and a.upper() == b.upper()
+
+
+async def _planned_shifts(net: Net, db: AsyncSession, session: Optional[NetSession] = None, schedule_id: Optional[int] = None) -> list[PlannedShift]:
+    """Who has net control and each position, now and later: net control first,
+    then the positions by name."""
+    def mine(model):
+        return model.activation_schedule_id == schedule_id if schedule_id else model.session_id == (session.id if session else -1)
+
+    now = utcnow()
+    names = await _preferred_names_for_net(net.id, db)
+    positions = [await _position_to_out(p, db) for p in (await db.execute(select(TacticalPosition).filter(mine(TacticalPosition)))).scalars()]
+    control = []
+    if net.storm_watch and not schedule_id:
+        for s in (await db.execute(select(StormShift).filter(StormShift.net_id == net.id, StormShift.ends_at > now).order_by(StormShift.starts_at))).scalars():
+            control.append(PlannedShift(position=None, callsign=s.callsign, name=s.name, starts_at=s.starts_at, ends_at=s.ends_at))
+    if not control:
+        for s in (await db.execute(select(NetControlShift).filter(mine(NetControlShift)).order_by(NetControlShift.scheduled_start))).scalars():
+            if control:
+                control[-1].ends_at = s.scheduled_start
+            control.append(PlannedShift(position=None, callsign=s.callsign, name=s.name, starts_at=s.scheduled_start))
+    holder = next((p for p in positions if p.is_net_control and p.current_callsign), None)
+    if holder:
+        shift = next((s for s in control if _same(s.callsign, holder.current_callsign) and s.starts_at <= now), None)
+        if shift:
+            shift.on_now = True
+        else:
+            control.insert(0, PlannedShift(position=None, callsign=holder.current_callsign, name=holder.current_name, starts_at=holder.signed_on_at,
+                                           ends_at=next((s.starts_at for s in control if s.starts_at > now), None), on_now=True))
+    following = next((s for s in control if not s.on_now and (s.ends_at is None or s.ends_at > now)), None)
+    if following:
+        following.up_next = True
+
+    posts = []
+    for p in sorted((p for p in positions if not p.is_net_control), key=lambda p: p.tactical_callsign):
+        place = {"position": p.tactical_callsign, "location": p.location}
+        change = p.assigned_callsign and not _same(p.assigned_callsign, p.current_callsign)
+        if p.current_callsign:
+            posts.append(PlannedShift(**place, callsign=p.current_callsign, name=p.current_name, starts_at=p.signed_on_at,
+                                      ends_at=p.scheduled_start if change else None, on_now=True))
+        if change or not p.current_callsign:
+            posts.append(PlannedShift(**place, callsign=p.assigned_callsign, name=p.assigned_name, starts_at=p.scheduled_start, up_next=True))
+    for s in control + posts:
+        if net.net_type != "gmrs":      # there a license is a whole family's
+            s.name = names.get(s.callsign) or s.name
+    return control + posts
+
+
+@router.get("/nets/{net_id}/paper-plans", response_model=list[ShiftPlan])
+async def paper_plans(net_id: int, session_id: Optional[int] = None, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """The shifts there are to print: a session's own, or before a net, what is
+    planned for it. Empty when nothing is."""
+    net = await _get_net_for_user(net_id, current_user, db)
+    if session_id:
+        session = await _session_of(net, session_id, current_user, db)
+        plans = [ShiftPlan(schedule_id=None, shifts=await _planned_shifts(net, db, session))]
+    else:
+        plans = [ShiftPlan(schedule_id=None, shifts=await _planned_shifts(net, db))]
+        if net.is_ares:
+            saved = (await db.execute(select(ActivationSchedule).filter(ActivationSchedule.net_id == net_id).order_by(ActivationSchedule.name))).scalars().all()
+            plans += [ShiftPlan(schedule_id=s.id, name=s.name, shifts=await _planned_shifts(net, db, schedule_id=s.id)) for s in saved]
+    return [p for p in plans if p.shifts]
+
+
+async def _session_of(net: Net, session_id: int, user: User, db: AsyncSession) -> NetSession:
+    session = await _get_session_for_user(session_id, user, db)
+    if session.net_id != net.id:
+        raise HTTPException(400, "That session belongs to a different net")
+    return session
+
+
+def _shift_stations(shifts: list[PlannedShift], gmrs: bool) -> list[dict]:
+    """Each operator once, with what they are signed up for."""
+    stations: dict[tuple, dict] = {}
+    for s in shifts:
+        if not s.callsign:
+            continue
+        call = s.callsign.upper()
+        station = stations.setdefault((call, s.name) if gmrs else (call,), {"callsign": call, "name": s.name, "post": []})
+        station["name"] = station["name"] or s.name
+        post = s.position or "NET CONTROL"
+        if post not in station["post"]:
+            station["post"].append(post)
+    return sorted(({**s, "post": ", ".join(s["post"])} for s in stations.values()), key=lambda s: _suffix(s["callsign"]))
+
+
 class PaperRosterCreate(BaseModel):
+    # Who is on it: the usual stations, those on shift now and next, everyone on
+    # the shift schedule, or nobody.
+    listing: Literal["regulars", "on_shift", "schedule", "blank"] = "regulars"
+    schedule_id: Optional[int] = None           # a saved activation schedule, for "schedule"
     weeks: int = Field(4, ge=1, le=52)
     min_checkins: int = Field(2, ge=1)
     blank_rows: int = Field(12, ge=0, le=100)
     when: str = Field("", max_length=100)       # printed as given: the reader's own date format
     net_control: str = Field("", max_length=130)
-    session_id: Optional[int] = None            # a net in progress: who's already in is on it, ticked
+    session_id: Optional[int] = None            # a net in progress
+    checked_in: bool = True                     # who's already in is on it as well, ticked
     printed_at: str = Field("", max_length=40)  # the time now, as the reader writes it
 
 
@@ -75,8 +188,8 @@ class PaperRosterOut(BaseModel):
     pages: list[str]    # one SVG each
 
 
-async def _with_checkins(session: NetSession, net: Net, regulars: list[dict], db: AsyncSession) -> list[dict]:
-    """The regulars and everyone checked in to the session, in one list."""
+async def _with_checkins(session: NetSession, net: Net, others: list[dict], db: AsyncSession) -> list[dict]:
+    """The others and everyone checked in to the session, in one list."""
     names = await _preferred_names_for_net(net.id, db)
     here: dict[tuple, dict] = {}
     for c in (await db.execute(select(Checkin).filter(Checkin.session_id == session.id).order_by(Checkin.id))).scalars():
@@ -88,20 +201,35 @@ async def _with_checkins(session: NetSession, net: Net, regulars: list[dict], db
         if c.has_traffic:
             station["traffic"] = True
     calls = {s["callsign"] for s in here.values()}
-    return sorted([*here.values(), *(r for r in regulars if r["callsign"] not in calls)], key=lambda s: _suffix(s["callsign"]))
+    missing = []
+    for other in others:
+        # Of a GMRS family, the one on the schedule may not be the one checked in.
+        family = net.net_type == "gmrs" and "post" in other
+        station = here.get((other["callsign"], other["name"]) if net.net_type == "gmrs" else (other["callsign"],))
+        if station and "post" in other:
+            station["post"] = other["post"]
+        elif not station and (family or other["callsign"] not in calls):
+            missing.append(other)
+    return sorted([*here.values(), *missing], key=lambda s: _suffix(s["callsign"]))
 
 
 @router.post("/nets/{net_id}/paper-rosters", response_model=PaperRosterOut, status_code=201)
 async def create_paper_roster(net_id: int, data: PaperRosterCreate, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     net = await _get_editable_net(net_id, current_user, db)   # same as Expected Stations
-    stations = [
-        {"callsign": s.callsign, "name": s.name}
-        for s in await qualifying_stations(net_id, data.weeks, data.min_checkins, db)
-    ]
-    if data.session_id:
-        session = await _get_session_for_user(data.session_id, current_user, db)
-        if session.net_id != net_id:
-            raise HTTPException(400, "That session belongs to a different net")
+    session = await _session_of(net, data.session_id, current_user, db) if data.session_id else None
+    stations = []
+    if data.listing == "regulars":
+        stations = [
+            {"callsign": s.callsign, "name": s.name}
+            for s in await qualifying_stations(net_id, data.weeks, data.min_checkins, db)
+        ]
+    elif data.listing != "blank":
+        if data.schedule_id and not (await db.execute(select(ActivationSchedule.id).filter(
+                ActivationSchedule.id == data.schedule_id, ActivationSchedule.net_id == net_id))).scalar():
+            raise HTTPException(404, "Activation schedule not found")
+        shifts = await _planned_shifts(net, db, session, data.schedule_id)
+        stations = _shift_stations([s for s in shifts if data.listing == "schedule" or s.on_now or s.up_next], net.net_type == "gmrs")
+    if session and data.checked_in:
         stations = await _with_checkins(session, net, stations, db)
     checked_in = sum(bool(s.get("in")) for s in stations)
     code = "".join(secrets.choice(CODE_LETTERS) for _ in range(8))

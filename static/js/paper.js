@@ -5,6 +5,7 @@
 const PAPER_BLANK = '______________';   // to fill in by hand when it isn't known yet
 let paperDates = [];
 let paperFromSession = false;
+let paperPlans = [];               // shift schedules there are to print
 let scannedLines = [];
 
 function paperModal(id, title, body, buttons, width = 520) {
@@ -46,7 +47,18 @@ async function openPaperPrint(fromSession = false) {
     } else {
       paperDates = await apiFetch(`/nets/${net.id}/paper-dates`);
     }
+    paperPlans = net.is_ares || net.storm_watch ? await apiFetch(`/nets/${net.id}/paper-plans${paperFromSession ? `?session_id=${currentSessionId}` : ''}`) : [];
   } catch (e) { return toast(e.message, 'error'); }
+  const planned = paperPlans.some(p => p.shifts.some(s => s.callsign));
+  // A schedule says who to expect. A Storm Watch net starts with whoever calls in.
+  const list = planned && (!paperFromSession || currentSessionIsActivation) && net.is_ares ? (paperFromSession ? 'on_shift' : 'schedule')
+    : net.storm_watch && !paperFromSession ? 'blank' : 'regulars';
+  const lists = [
+    ['regulars', t('Usual stations')],
+    ...(planned && paperFromSession ? [['on_shift', t('Stations on shift now and next')]] : []),
+    ...(planned ? [['schedule', t('Everyone on the shift schedule')]] : []),
+    ['blank', t('Nobody: a blank sheet')],
+  ];
 
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('nt_paper_roster')) || {}; } catch {}
@@ -74,11 +86,19 @@ async function openPaperPrint(fromSession = false) {
       <input type="checkbox" id="paper-script" ${hasScript ? 'checked' : 'disabled'} />
       <span>${t('Net script, with the names filled in')}${hasScript ? '' : ` <span class="text-muted">(${t('this net has no script yet')})</span>`}</span>
     </label>
+    ${paperPlans.length ? `<label style="display:flex;gap:8px;align-items:center;cursor:pointer;margin-bottom:10px">
+      <input type="checkbox" id="paper-schedule" onchange="paperListChanged()" />
+      <span>${t('Shift schedule: who has net control and each position, and when')}</span>
+    </label>` : ''}
     <label style="display:flex;gap:8px;align-items:center;cursor:pointer;margin-bottom:10px">
-      <input type="checkbox" id="paper-roster" checked onchange="document.getElementById('paper-roster-options').style.display = this.checked ? 'flex' : 'none'" />
+      <input type="checkbox" id="paper-roster" checked onchange="paperListChanged()" />
       <span>${t('Check-in roster')}</span>
     </label>
     <div id="paper-roster-options" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+      <div class="form-group" style="margin:0;flex-basis:100%"><label for="paper-list">${t('Stations to list')}</label>
+        <select class="form-control" id="paper-list" onchange="paperListChanged(true)">
+          ${lists.map(([value, label]) => `<option value="${value}" ${value === list ? 'selected' : ''}>${label}</option>`).join('')}
+        </select></div>
       ${paperFromSession ? `<label style="display:flex;gap:8px;align-items:center;cursor:pointer;flex-basis:100%;margin:0">
         <input type="checkbox" id="paper-here" checked />
         <span>${t('Include everyone checked in so far, already ticked')} <span class="text-muted">(${tn(here, '{n} station', '{n} stations')})</span></span>
@@ -86,12 +106,33 @@ async function openPaperPrint(fromSession = false) {
       ${number('paper-min', t('Min. Check-ins'), saved.min || 2, 1, 99)}
       ${number('paper-weeks', t('Past (weeks)'), saved.weeks || 4, 1, 52)}
       ${number('paper-blank', t('Empty lines, at least'), saved.blank ?? 12, 0, 100)}
-      <p class="text-muted" style="font-size:12px;margin:0;flex-basis:100%">${t('Lists the stations with at least that many check-ins in those weeks. The empty lines are for everyone else.')}</p>
+      <p class="text-muted" id="paper-list-note" style="font-size:12px;margin:0;flex-basis:100%"></p>
     </div>
+    ${paperPlans.length > 1 ? `<div class="form-group" id="paper-plan-group" style="margin:12px 0 0"><label for="paper-plan">${t('Which shift schedule')}</label>
+      <select class="form-control" id="paper-plan">
+        ${paperPlans.map((p, i) => `<option value="${i}">${p.name ? esc(p.name) : t('Net control shifts')}</option>`).join('')}
+      </select></div>` : ''}
     ${paperFromSession ? `<p style="font-size:13px;line-height:1.5;margin:12px 0 0">${t('To send it to someone, choose Save as PDF where you pick the printer, and email them the file. They can write on it, and a photo or scan of it can be read back in with Scan Roster.')}</p>` : ''}`,
     `<button class="btn btn-ghost" onclick="closePaperModal('paper-print-modal')">${t('Cancel')}</button>
      <button class="btn btn-primary" onclick="printPaper(this)">${t('Print')}</button>`);
   fillPaperDuty();
+  paperListChanged();
+}
+
+function paperListChanged(picked = false) {
+  const el = id => document.getElementById(id);
+  const list = el('paper-list').value, roster = el('paper-roster').checked;
+  el('paper-roster-options').style.display = roster ? 'flex' : 'none';
+  for (const id of ['paper-min', 'paper-weeks']) el(id).closest('.form-group').style.display = list === 'regulars' ? '' : 'none';
+  if (picked && el('paper-here')) el('paper-here').checked = list !== 'blank';
+  el('paper-list-note').textContent = {
+    regulars: t('Lists the stations with at least that many check-ins in those weeks. The empty lines are for everyone else.'),
+    on_shift: t('Lists who has net control and each position now, and who is next, with the position under the name.'),
+    schedule: t('Lists everyone who has a shift or a position, with the position under the name.'),
+    blank: t('A page has 24 empty lines. It can be scanned like any other roster.'),
+  }[list];
+  const plan = el('paper-plan-group');
+  if (plan) plan.style.display = (roster && list === 'schedule') || el('paper-schedule').checked ? '' : 'none';
 }
 
 function chosenPaperDate() {
@@ -124,12 +165,30 @@ function paperScriptHtml(net, duty) {
     .replace(/(<\/div>|<hr[^>]*>|<ul[^>]*>|<\/li>|<\/ul>)\n/g, '$1').replace(/\n(<div|<hr|<ul)/g, '$1');
 }
 
+function paperPlanHtml(net, plan) {
+  const time = (at, withDay) => new Date(at).toLocaleString(undefined, { ...(withDay && { weekday: 'short', month: 'short', day: 'numeric' }), hour: 'numeric', minute: '2-digit' });
+  const day = at => new Date(at).toDateString();
+  const when = s => [
+    s.on_now ? `<strong>${t('On now')}</strong>` : '',
+    s.starts_at ? time(s.starts_at, true) + (s.ends_at ? ` – ${time(s.ends_at, day(s.ends_at) !== day(s.starts_at))}` : '') : '',
+  ].filter(Boolean).join('<br>');
+  const places = plan.shifts.some(s => s.location);
+  return `<header><strong>${escapeHtml(net.name)}: ${t('Shift Schedule')}</strong><br>${plan.name ? `${escapeHtml(plan.name)} · ` : ''}${t('Printed')} ${time(Date.now(), true)}</header>
+    <table><thead><tr><th>${t('Time')}</th><th>${t('Position')}</th>${places ? `<th>${t('Location')}</th>` : ''}<th>${t('Operator')}</th><th class="notes">${t('Notes')}</th></tr></thead><tbody>
+    ${plan.shifts.map(s => `<tr><td>${when(s)}</td><td>${s.position ? escapeHtml(s.position) : t('Net Control')}</td>${places ? `<td>${escapeHtml(s.location || '')}</td>` : ''}
+      <td>${s.callsign ? `<strong>${escapeHtml(s.callsign)}</strong>${s.name ? `<br>${escapeHtml(s.name)}` : ''}` : ''}</td><td></td></tr>`).join('')}
+    </tbody></table>`;
+}
+
 async function printPaper(btn) {
   const net = nets.find(n => n.id === currentNetId);
   const value = id => (document.getElementById(id)?.value || '').trim();
   const wantScript = document.getElementById('paper-script').checked;
   const wantRoster = document.getElementById('paper-roster').checked;
-  if (!wantScript && !wantRoster) return toast(t('Choose what to print'), 'error');
+  const wantPlan = !!document.getElementById('paper-schedule')?.checked;
+  const plan = paperPlans[parseInt(value('paper-plan') || '0', 10)];
+  const list = value('paper-list');
+  if (!wantScript && !wantRoster && !wantPlan) return toast(t('Choose what to print'), 'error');
   const date = chosenPaperDate();
   const duty = {
     ...date.duty,
@@ -155,19 +214,21 @@ async function printPaper(btn) {
         method: 'POST',
         body: JSON.stringify({
           min_checkins: options.min, weeks: options.weeks, blank_rows: options.blank,
-          session_id: paperFromSession && document.getElementById('paper-here').checked ? currentSessionId : null,
+          listing: list, schedule_id: list === 'schedule' && plan ? plan.schedule_id : null,
+          session_id: paperFromSession ? currentSessionId : null,
+          checked_in: !!document.getElementById('paper-here')?.checked,
           printed_at: new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
-          when, net_control: [duty.ncs_name, duty.ncs_callsign].filter(Boolean).join(', '),
+          when: when || `${t('Date')}: ${PAPER_BLANK}`, net_control: [duty.ncs_name, duty.ncs_callsign].filter(Boolean).join(', '),
         }),
       });
       localStorage.setItem('nt_paper_roster', JSON.stringify(options));
       pages = roster.pages;
     }
-    win.document.write(paperDocument(net, when, wantScript ? paperScriptHtml(net, duty) : '', pages));
+    win.document.write(paperDocument(net, when, wantScript ? paperScriptHtml(net, duty) : '', pages, wantPlan ? paperPlanHtml(net, plan) : ''));
     win.document.close();
     closePaperModal('paper-print-modal');
     win.focus();
-    setTimeout(() => printPaperParts(win, [wantScript && 'script', wantRoster && 'roster'].filter(Boolean)), 300);
+    setTimeout(() => printPaperParts(win, [wantScript && 'script', wantPlan && 'schedule', wantRoster && 'roster'].filter(Boolean)), 300);
   } catch (e) {
     win.close();
     toast(e.message, 'error');
@@ -175,8 +236,8 @@ async function printPaper(btn) {
   }
 }
 
-// The script and the roster are separate print jobs. A page break alone would
-// put the roster on the back of the script on a double-sided printer.
+// Each part is a print job of its own. A page break alone would put the roster
+// on the back of the script on a double-sided printer.
 function printPaperParts(win, [part, ...rest]) {
   if (rest.length) {
     win.addEventListener('afterprint', () => setTimeout(() => win.closed || printPaperParts(win, rest), 300), { once: true });
@@ -184,9 +245,9 @@ function printPaperParts(win, [part, ...rest]) {
   win.document.getElementById(`print-${part}`).click();
 }
 
-function paperDocument(net, when, script, pages) {
+function paperDocument(net, when, script, pages, plan) {
   // The title is the file name when it's saved as a PDF.
-  const button = (part, label) => `<button id="print-${part}" data-title="${escapeHtml(`${net.name} - ${part === 'script' ? t('Script') : t('Roster')}`).replace(/"/g, '&quot;')}"
+  const button = (part, label) => `<button id="print-${part}" data-title="${escapeHtml(`${net.name} - ${{ script: t('Script'), schedule: t('Shift Schedule'), roster: t('Roster') }[part]}`).replace(/"/g, '&quot;')}"
     onclick="document.body.dataset.part='${part}';document.title=this.dataset.title;window.print()">${label}</button>`;
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${escapeHtml(net.name)}</title><style>
     :root { --lc-orange: #000; --lc-blue: #000; }
@@ -200,16 +261,20 @@ function paperDocument(net, when, script, pages) {
     .script header strong { font-size: 16pt; }
     .script-h1 { font-size: 17pt !important; } .script-h2 { font-size: 15pt !important; } .script-h3 { font-size: 13.5pt !important; }
     .script-h1, .script-h2, .script-h3 { break-after: avoid; }
-    .page { break-before: page; } .page:first-child { break-before: auto; }
+    .page + .page { break-before: page; }
+    .plan { max-width: 186mm; margin: 0 auto; font-size: 11pt; line-height: 1.35; }
+    .plan header { margin-bottom: 4mm; } .plan header strong { font-size: 15pt; }
+    .plan table { width: 100%; border-collapse: collapse; } .plan tr { break-inside: avoid; }
+    .plan th, .plan td { border: 1px solid #777; padding: 1.5mm 2mm; text-align: left; vertical-align: top; height: 7mm; overflow-wrap: anywhere; } .plan th:nth-child(2) { width: 19%; } .plan .notes { width: 18%; }
     .page svg { display: block; margin: 0 auto; }
-    @media screen { .script, .page { padding: 8mm 0; } .page svg { max-width: 100%; height: auto; } .script { padding-left: 4mm; padding-right: 4mm; } }
-    @media screen { body { background: #ccc; } .script, .page { background: #fff; max-width: 210mm; margin: 6mm auto; box-sizing: border-box; } }
+    @media screen { .script, .page, .plan { padding: 8mm 0; } .plan { padding-left: 4mm; padding-right: 4mm; } .page svg { max-width: 100%; height: auto; } .script { padding-left: 4mm; padding-right: 4mm; } }
+    @media screen { body { background: #ccc; } .script, .page, .plan { background: #fff; max-width: 210mm; margin: 6mm auto; box-sizing: border-box; } }
     @media print {
-      .bar, body[data-part="script"] .page, body[data-part="roster"] .script { display: none; }
-      body[data-part="roster"] .script + .page { break-before: auto; }
+      .bar, body[data-part="script"] :is(.page, .plan), body[data-part="schedule"] :is(.page, .script), body[data-part="roster"] :is(.script, .plan) { display: none; }
     }
-  </style></head><body><div class="bar">${script ? button('script', t('Print Script')) : ''}${pages.length ? button('roster', t('Print Roster')) : ''}</div><main>
+  </style></head><body><div class="bar">${script ? button('script', t('Print Script')) : ''}${plan ? button('schedule', t('Print Shift Schedule')) : ''}${pages.length ? button('roster', t('Print Roster')) : ''}</div><main>
     ${script ? `<section class="script"><header><strong>${escapeHtml(net.name)}</strong><br>${escapeHtml(when)}</header><div class="text">${script}</div></section>` : ''}
+    ${plan ? `<section class="plan">${plan}</section>` : ''}
     ${pages.map(svg => `<section class="page">${svg}</section>`).join('')}
   </main></body></html>`;
 }

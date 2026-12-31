@@ -2,7 +2,7 @@
 Running a net on paper: printing a roster and scanning it back.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import cv2
 import numpy as np
@@ -320,3 +320,86 @@ class TestDuringANet:
         assert [s["name"] for s in await self._stations(roster["code"])] == ["Ann", "Bob"]
         client.post(f"/sessions/{sid}/paper-checkins", json={"checkins": [], "updates": [{"callsign": "WRAB123", "name": "Bob", "comments": "Portable"}]}, headers=admin_headers)
         assert {c["name"]: c["comments"] for c in client.get(f"/sessions/{sid}/checkins", headers=admin_headers).json()} == {"Ann": None, "Bob": "Portable"}
+
+
+class TestShifts:
+    """Blank sheets, and rosters from the shift schedule."""
+
+    async def _stations(self, code):
+        async with SessionLocal() as db:
+            from sqlalchemy import select
+            return (await db.execute(select(PaperRoster.stations).filter(PaperRoster.code == code))).scalar_one()
+
+    @staticmethod
+    def _at(minutes):
+        return (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat()
+
+    @pytest.fixture
+    def activation(self, client, admin_headers):
+        net = client.post("/nets", json={"name": "Flood", "is_ares": True}, headers=admin_headers).json()["id"]
+        sid = client.post(f"/nets/{net}/sessions", json={"is_activation": True}, headers=admin_headers).json()["id"]
+        post = lambda path, data: client.post(path, json=data, headers=admin_headers)   # noqa: E731
+        control = client.get(f"/sessions/{sid}/tactical-positions", headers=admin_headers).json()[0]
+        assert post(f"/tactical-positions/{control['id']}/sign-on", {"callsign": "W1NOW", "name": "Now"}).status_code == 201
+        for call, minutes in (("W1NEXT", 60), ("W1LATER", 120)):
+            assert post(f"/sessions/{sid}/net-control-shifts", {"callsign": call, "name": call.title(), "scheduled_start": self._at(minutes)}).status_code == 201
+        shelter = post(f"/sessions/{sid}/tactical-positions", {"tactical_callsign": "Shelter 1", "location": "School", "assigned_callsign": "K7REL", "scheduled_start": self._at(90)}).json()
+        post(f"/tactical-positions/{shelter['id']}/sign-on", {"callsign": "K7ON", "name": "Olga"})
+        post(f"/sessions/{sid}/tactical-positions", {"tactical_callsign": "EOC"})
+        return net, sid
+
+    async def test_blank_sheet_can_be_scanned(self, client, admin_headers, regulars):
+        roster = print_roster(client, admin_headers, regulars["id"], listing="blank")
+        assert roster["station_count"] == 0 and len(roster["pages"]) == 1
+        assert "K7ABC" not in roster["pages"][0] and "NOT ON THE ROSTER" not in roster["pages"][0]
+        sid = client.post(f"/nets/{regulars['id']}/sessions", json={}, headers=admin_headers).json()["id"]
+        image = picture(roster["code"], 1, [], 12, ticks=[(1, "in")], writing=[(1, 31, "W7NEW"), (1, 65, "TIESA")])
+        lines = scan(client, admin_headers, sid, image).json()["lines"]
+        assert [(line["callsign"], line["checked_in"]) for line in lines] == [("W7NEW", True)]
+
+    async def test_who_is_on_shift(self, client, admin_headers, activation):
+        net, sid = activation
+        for listing, expected in (("on_shift", {"W1NOW", "W1NEXT", "K7ON", "K7REL"}), ("schedule", {"W1NOW", "W1NEXT", "W1LATER", "K7ON", "K7REL"})):
+            roster = print_roster(client, admin_headers, net, listing=listing, session_id=sid)
+            stations = {s["callsign"]: s for s in await self._stations(roster["code"])}
+            assert set(stations) == expected | {"W1ADMIN"}      # who started it is checked in
+            assert stations["K7REL"]["post"] == "SHELTER 1" and stations["W1NEXT"]["post"] == "NET CONTROL"
+            assert stations["K7ON"].get("in") and stations["K7ON"]["post"] == "SHELTER 1" and not stations["K7REL"].get("in")
+            assert "SHELTER 1" in roster["pages"][0]
+        roster = print_roster(client, admin_headers, net, listing="blank", session_id=sid, checked_in=False)
+        assert roster["station_count"] == 0
+        assert print_roster(client, admin_headers, net, listing="blank", session_id=sid)["checked_in"] == 3
+
+    def test_schedule_to_print(self, client, admin_headers, activation):
+        net, sid = activation
+        (plan,) = client.get(f"/nets/{net}/paper-plans?session_id={sid}", headers=admin_headers).json()
+        assert [(s["position"], s["callsign"], s["on_now"], s["up_next"]) for s in plan["shifts"]] == [
+            (None, "W1NOW", True, False), (None, "W1NEXT", False, True), (None, "W1LATER", False, False),
+            ("EOC", None, False, True), ("SHELTER 1", "K7ON", True, False), ("SHELTER 1", "K7REL", False, True)]
+        assert plan["shifts"][0]["ends_at"] == plan["shifts"][1]["starts_at"]
+        assert plan["shifts"][4]["location"] == "School"
+
+    async def test_saved_schedules_before_an_activation(self, client, admin_headers, activation):
+        net, _ = activation
+        assert client.get(f"/nets/{net}/paper-plans", headers=admin_headers).json() == []
+        saved = client.post(f"/nets/{net}/activation-schedules", json={"name": "Full"}, headers=admin_headers).json()["id"]
+        client.post(f"/activation-schedules/{saved}/tactical-positions", json={"tactical_callsign": "EOC", "assigned_callsign": "K7EOC"}, headers=admin_headers)
+        (plan,) = client.get(f"/nets/{net}/paper-plans", headers=admin_headers).json()
+        assert (plan["schedule_id"], plan["name"], plan["shifts"][0]["callsign"]) == (saved, "Full", "K7EOC")
+        roster = print_roster(client, admin_headers, net, listing="schedule", schedule_id=saved)
+        assert [s["callsign"] for s in await self._stations(roster["code"])] == ["K7EOC"]
+        other = client.post("/nets", json={"name": "Other", "is_ares": True}, headers=admin_headers).json()["id"]
+        assert client.post(f"/nets/{other}/paper-rosters", json={"listing": "schedule", "schedule_id": saved}, headers=admin_headers).status_code == 404
+
+    async def test_storm_watch_shifts(self, client, admin_headers):
+        net = client.post("/nets", json={"name": "Storm", "storm_watch": True}, headers=admin_headers).json()["id"]
+        shifts = client.post(f"/nets/{net}/storm-shifts", json={"starts_at": self._at(-30), "ends_at": self._at(89), "minutes": 60}, headers=admin_headers).json()
+        first = shifts[0]
+        assert client.put(f"/storm-shifts/{first['id']}", json={"starts_at": first["starts_at"], "ends_at": first["ends_at"], "callsign": "W1AW"}, headers=admin_headers).status_code == 200
+        (plan,) = client.get(f"/nets/{net}/paper-plans", headers=admin_headers).json()
+        assert [s["callsign"] for s in plan["shifts"]] == ["W1AW", None]
+        roster = print_roster(client, admin_headers, net, listing="schedule")
+        assert [(s["callsign"], s["post"]) for s in await self._stations(roster["code"])] == [("W1AW", "NET CONTROL")]
+
+    def test_other_people_cannot_see_it(self, client, user_headers, activation):
+        assert client.get(f"/nets/{activation[0]}/paper-plans", headers=user_headers).status_code in (403, 404)
